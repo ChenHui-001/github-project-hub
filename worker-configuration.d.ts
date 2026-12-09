@@ -1,14 +1,5 @@
-// Cloudflare Pages Functions 环境类型（D1 + 环境变量）
-interface Env {
-  DB: D1Database
-  GITHUB_CLIENT_ID: string
-  GITHUB_CLIENT_SECRET: string
-  SESSION_SECRET: string
-  CALLBACK_URL: string
-  LLM_BASE_URL?: string
-  LLM_API_KEY?: string
-  LLM_MODEL?: string
-}
+// Cloudflare Pages Functions 的最小类型声明。
+// 注意：Env 统一定义在 functions/_lib.ts，这里不再声明同名全局类型，避免重复定义。
 
 interface D1Database {
   prepare(query: string): D1PreparedStatement
@@ -22,12 +13,15 @@ interface D1PreparedStatement {
   run(): Promise<{ success: boolean }>
 }
 
-/** Pages Functions 的处理器上下文（最小可用声明，避免依赖 @cloudflare/workers-types） */
-interface PagesFunctionCtx<E = Env> {
+/** Pages Functions 的处理器上下文（避免依赖 @cloudflare/workers-types） */
+interface PagesFunctionCtx<E = Record<string, unknown>> {
   request: Request
   env: E
   params: Record<string, string>
   waitUntil(promise: Promise<unknown>): void
   next: (input?: Request | string, init?: RequestInit) => Promise<Response>
 }
-type PagesFunction<E = Env> = (context: PagesFunctionCtx<E>) => Response | Promise<Response>
+
+type PagesFunction<E = Record<string, unknown>> = (
+  context: PagesFunctionCtx<E>,
+) => Response | Promise<Response>
