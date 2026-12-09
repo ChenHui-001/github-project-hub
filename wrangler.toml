@@ -5,9 +5,9 @@ pages_build_output_dir = "./dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "github-project-hub-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "c61d271a-40b6-4b15-9a7c-6044e5b4ddb1"
 
 [vars]
-CALLBACK_URL = "https://github-project-hub.pages.dev/api/auth/callback"
+CALLBACK_URL = "https://github-project-hub-4z5.pages.dev/api/auth/callback"
 LLM_BASE_URL = "https://api.openai.com/v1"
 LLM_MODEL = "gpt-4o-mini"
