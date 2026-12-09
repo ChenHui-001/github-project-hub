@@ -416,7 +416,11 @@ export async function collectRepoContext(
   const parsed = parseGithubUrl(input)
   if (!parsed) throw new Error('无法识别 GitHub 地址，请输入 github.com/owner/repo 或 owner/repo')
 
-  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    // GitHub 要求请求必须带 User-Agent，缺失会直接 403（Workers 里默认没有）
+    'User-Agent': 'github-project-hub',
+  }
   if (token) headers.Authorization = `Bearer ${token}`
   const repoRes = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, {
     headers,
@@ -438,7 +442,7 @@ export async function collectRepoContext(
   try {
     const rawRes = await fetch(
       `https://raw.githubusercontent.com/${parsed.owner}/${parsed.repo}/${repo.default_branch}/README.md`,
-      { signal },
+      { signal, headers: { 'User-Agent': 'github-project-hub' } },
     )
     if (rawRes.ok) {
       const buf = await rawRes.arrayBuffer()
