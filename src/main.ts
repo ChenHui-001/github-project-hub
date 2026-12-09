@@ -50,7 +50,29 @@ async function init() {
     sessionStorage.removeItem('gph.pendingStar')
     await doStar(pending)
   }
+  await syncStarred()
   render()
+}
+
+/** 用 GitHub 上真实的 Star 列表校正收藏夹状态（解决「已 Star 仍显示未 Star」） */
+async function syncStarred() {
+  if (!user) return
+  const names = await backend.listStarred()
+  if (!names) return
+  const set = new Set(names.map((n) => n.toLowerCase()))
+  let changed = false
+  for (const f of favorites) {
+    const parsed = parseGithubUrl(f.url)
+    if (!parsed) continue
+    const isStarred = set.has(`${parsed.owner}/${parsed.repo}`.toLowerCase())
+    if (f.starred !== isStarred) {
+      f.starred = isStarred
+      if (isStarred) f.starError = undefined
+      await backend.addFavorite(f)
+      changed = true
+    }
+  }
+  if (changed) favorites = await backend.listFavorites()
 }
 
 function render() {
@@ -335,6 +357,7 @@ async function onAction(act: string, el: HTMLElement) {
       if (backend.mode === 'static') {
         user = (await backend.currentUser()) ?? user
       }
+      await syncStarred()
       render()
       break
     case 'logout':
@@ -487,6 +510,7 @@ async function save() {
   try {
     await backend.addFavorite(fav)
     favorites = await backend.listFavorites()
+    await syncStarred()
     toast('已加入收藏夹')
   } catch (e) {
     toast(`收藏写入失败：${(e as Error).message}`, true)

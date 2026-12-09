@@ -58,6 +58,15 @@ export class CloudflareBackend implements Backend {
     }
   }
 
+  async listStarred(): Promise<string[] | null> {
+    try {
+      const r = await this.api<{ fullNames: string[] | null }>('/starred')
+      return r.fullNames
+    } catch {
+      return null
+    }
+  }
+
   async listFavorites(): Promise<Favorite[]> {
     const r = await this.api<{ favorites: Favorite[] }>('/favorites')
     return r.favorites

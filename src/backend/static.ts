@@ -88,6 +88,30 @@ export class StaticBackend implements Backend {
     }
   }
 
+  async listStarred(): Promise<string[] | null> {
+    if (!this.token) return null
+    const fullNames: string[] = []
+    try {
+      for (let page = 1; page <= 3; page++) {
+        const res = await fetch(`https://api.github.com/user/starred?per_page=100&page=${page}`, {
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'gph',
+          },
+        })
+        if (!res.ok) return null
+        const arr = (await res.json()) as { full_name?: string }[]
+        if (!Array.isArray(arr) || arr.length === 0) break
+        for (const item of arr) if (item.full_name) fullNames.push(item.full_name)
+        if (arr.length < 100) break
+      }
+    } catch {
+      return null
+    }
+    return fullNames
+  }
+
   private readFavorites(): Favorite[] {
     try {
       return JSON.parse(localStorage.getItem(FAV_KEY) || '[]') as Favorite[]

@@ -16,6 +16,8 @@ export interface Backend {
   analyzeServer(meta: RepoMetaForLlm, readme: string): Promise<LlmEnhancement | null>
   /** 为项目点亮 Star（需要登录）；返回状态与说明 */
   star(target: StarTarget): Promise<SaveResult['star']>
+  /** 当前登录用户已 Star 的 full_name 列表；未登录/不可用返回 null */
+  listStarred(): Promise<string[] | null>
   listFavorites(): Promise<Favorite[]>
   addFavorite(fav: Favorite): Promise<Favorite>
   deleteFavorite(id: string): Promise<void>
