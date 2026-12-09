@@ -411,11 +411,13 @@ export interface RepoContext {
 export async function collectRepoContext(
   input: string,
   signal?: AbortSignal,
+  token?: string,
 ): Promise<RepoContext> {
   const parsed = parseGithubUrl(input)
   if (!parsed) throw new Error('无法识别 GitHub 地址，请输入 github.com/owner/repo 或 owner/repo')
 
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
+  if (token) headers.Authorization = `Bearer ${token}`
   const repoRes = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, {
     headers,
     signal,

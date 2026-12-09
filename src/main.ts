@@ -25,6 +25,7 @@ let view: 'favorites' | 'about' = 'favorites'
 let layout: 'card' | 'list' = 'card'
 let search = ''
 let busy = false
+let busyText = ''
 let settingsOpen = false
 
 function esc(s: string): string {
@@ -127,7 +128,7 @@ function renderAnalyze() {
       <p class="muted">粘贴项目地址，生成项目名、分类、主要功能、适用场景与亮点${envInfo.llmConfigured || hasLocalLlm(loadLlmConfig()) ? '（AI 增强）' : ''}</p>
       <div class="search-row">
         <input id="url-input" type="url" placeholder="https://github.com/owner/repo 或 owner/repo" autocomplete="off" />
-        <button class="btn primary" data-act="analyze" ${busy ? 'disabled' : ''}>${busy ? '分析中…' : '分析项目'}</button>
+        <button class="btn primary" data-act="analyze" ${busy ? 'disabled' : ''}>${busy ? busyText || '分析中…' : '分析项目'}</button>
       </div>
       <div class="examples muted">示例：
         <button class="link" data-act="example" data-url="facebook/react">facebook/react</button>
@@ -430,9 +431,26 @@ async function analyze() {
     return
   }
   busy = true
+  busyText = '分析中…'
   render()
   try {
-    const ctx = await collectRepoContext(value)
+    // Cloudflare 模式优先走服务端：手机网络访问 GitHub 受限时也能出结果
+    if (envInfo.mode === 'cloudflare') {
+      busyText = '服务端分析中…'
+      render()
+      const r = await backend.analyzeUrl(value)
+      if (r) {
+        current = r.analysis
+        source = r.source === 'llm-server' ? 'llm-server' : 'heuristic'
+        toast('分析完成')
+        return
+      }
+      toast('服务端分析失败，尝试本地直连…', true)
+    }
+
+    busyText = '获取仓库信息…'
+    render()
+    const ctx = await collectRepoContext(value, AbortSignal.timeout(20000))
     current = ctx.heuristic
     source = 'heuristic'
     const meta = {
@@ -486,9 +504,15 @@ async function analyze() {
     }
     toast('分析完成')
   } catch (e) {
-    toast((e as Error).message, true)
+    const msg = (e as Error).message
+    if (/abort|timeout|timed out/i.test(msg)) {
+      toast('请求超时：当前网络可能无法访问 GitHub，请检查网络后重试', true)
+    } else {
+      toast(msg, true)
+    }
   } finally {
     busy = false
+    busyText = ''
     render()
   }
 }

@@ -9,6 +9,8 @@ export interface Env {
   LLM_BASE_URL?: string
   LLM_API_KEY?: string
   LLM_MODEL?: string
+  /** 可选：服务端抓取 GitHub 用的 token（提升限流额度） */
+  GITHUB_TOKEN?: string
 }
 
 import type { AuthUser, Favorite } from '../src/types'

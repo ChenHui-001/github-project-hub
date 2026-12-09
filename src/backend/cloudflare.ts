@@ -1,5 +1,5 @@
 import type { LlmEnhancement, RepoMetaForLlm } from '../llm-core'
-import type { AuthUser, Favorite, SaveResult, StarTarget } from '../types'
+import type { AuthUser, Favorite, ProjectAnalysis, SaveResult, StarTarget } from '../types'
 import type { Backend } from './interface'
 
 /** Cloudflare 模式：所有状态与操作由 Pages Functions 提供 */
@@ -40,6 +40,23 @@ export class CloudflareBackend implements Backend {
         body: JSON.stringify({ meta, readme }),
       })
       return r.enhancement ?? null
+    } catch {
+      return null
+    }
+  }
+
+  async analyzeUrl(url: string): Promise<{ analysis: ProjectAnalysis; source: string } | null> {
+    try {
+      const r = await this.api<{ ok: boolean; analysis?: ProjectAnalysis; source?: string }>(
+        '/analyze',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        },
+      )
+      if (!r.ok || !r.analysis) return null
+      return { analysis: r.analysis, source: r.source || 'heuristic' }
     } catch {
       return null
     }

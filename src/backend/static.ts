@@ -64,6 +64,11 @@ export class StaticBackend implements Backend {
     return null
   }
 
+  /** 静态模式没有服务端抓取能力 */
+  async analyzeUrl(): Promise<null> {
+    return null
+  }
+
   async star(target: StarTarget): Promise<SaveResult['star']> {
     if (!this.token) {
       return { status: 'unauthorized', message: '未授权：请先登录 GitHub 后再点亮 Star' }
