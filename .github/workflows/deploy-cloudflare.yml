@@ -1,8 +1,8 @@
+# 手动触发：需先在仓库 Secrets 配置 CLOUDFLARE_API_TOKEN 与 CLOUDFLARE_ACCOUNT_ID。
+# 未配置前不随 push 自动运行，避免每次提交产生失败记录。
 name: Deploy to Cloudflare Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

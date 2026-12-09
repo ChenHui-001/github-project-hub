@@ -4,3 +4,6 @@ dist
 .dev.vars
 *.log
 .DS_Store
+trending/
+cf-oauth.json
+gh-oauth.txt
