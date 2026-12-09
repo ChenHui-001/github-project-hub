@@ -90,8 +90,11 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       }
     }
 
-    return json({ ok: true, analysis, source })
+    return json({ ok: true, analysis, source, tokenConfigured: Boolean(env.GITHUB_TOKEN) })
   } catch (e) {
-    return json({ ok: false, error: (e as Error).message }, 502)
+    return json(
+      { ok: false, error: (e as Error).message, tokenConfigured: Boolean(env.GITHUB_TOKEN) },
+      502,
+    )
   }
 }

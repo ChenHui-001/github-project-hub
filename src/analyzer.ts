@@ -424,7 +424,12 @@ export async function collectRepoContext(
   })
   if (repoRes.status === 404) throw new Error('仓库不存在或为私有仓库')
   if (!repoRes.ok) {
-    if (repoRes.status === 403) throw new Error('GitHub API 请求频率超限，请稍后重试')
+    if (repoRes.status === 403) {
+      const remaining = repoRes.headers.get('x-ratelimit-remaining')
+      if (remaining === '0') throw new Error('GitHub API 请求频率超限，请稍后重试')
+      throw new Error('GitHub 拒绝了请求（403）：可能是 token 权限不足或网络受限')
+    }
+    if (repoRes.status === 401) throw new Error('GitHub token 无效或已过期')
     throw new Error(`获取仓库信息失败（HTTP ${repoRes.status}）`)
   }
   const repo = (await repoRes.json()) as GithubRepoResponse
