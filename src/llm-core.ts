@@ -8,6 +8,8 @@ export interface LlmConfig {
   baseUrl: string
   apiKey: string
   model: string
+  /** 可选：分析代理地址（同源 /api/analyze 或自建 Worker），用于规避浏览器直连的 CORS 限制 */
+  proxy?: string
 }
 
 /** 送给模型的仓库元数据（与 GitHub 返回解耦，便于复用） */

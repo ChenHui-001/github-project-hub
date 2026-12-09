@@ -1,17 +1,13 @@
-{
-  "name": "github-project-hub",
-  "compatibility_date": "2025-01-01",
-  "functions": "functions",
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "github-project-hub-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
-    }
-  ],
-  "vars": {
-    "CALLBACK_URL": "https://REPLACE_WITH_YOUR_PAGES_DOMAIN/api/auth/callback",
-    "LLM_BASE_URL": "https://api.openai.com/v1",
-    "LLM_MODEL": "gpt-4o-mini"
-  }
-}
+name = "github-project-hub"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "github-project-hub-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+CALLBACK_URL = "https://github-project-hub.pages.dev/api/auth/callback"
+LLM_BASE_URL = "https://api.openai.com/v1"
+LLM_MODEL = "gpt-4o-mini"

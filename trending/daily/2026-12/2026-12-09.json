@@ -2,13 +2,7 @@
   "schema": 3,
   "date": "2026-12-09",
   "period": "daily",
-  "languages": [
-    "all",
-    "typescript",
-    "python",
-    "go",
-    "rust"
-  ],
+  "languages": ["all", "typescript", "python", "go", "rust"],
   "count": 74,
   "degraded": false,
   "contentHash": "sha256:11c950783d6904e8100381468f0bd1f268adeb7e041351f74ee5e7c4b9ae2986",

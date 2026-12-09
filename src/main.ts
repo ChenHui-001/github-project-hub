@@ -4,7 +4,7 @@ import { CloudflareBackend } from './backend/cloudflare'
 import { StaticBackend } from './backend/static'
 import { detectEnv, type Backend } from './backend/interface'
 import { DEFAULT_LLM, mergeEnhancement, requestLlm } from './llm-core'
-import { hasLocalLlm, loadLlmConfig, saveLlmConfig } from './llm'
+import { hasLocalLlm, loadLlmConfig, requestProxy, saveLlmConfig } from './llm'
 import type { AnalyzeSource, AuthUser, EnvInfo, Favorite, ProjectAnalysis } from './types'
 
 const app = document.querySelector<HTMLDivElement>('#app')!
@@ -264,7 +264,11 @@ function renderSettings() {
           <label for="llm-key">API Key</label>
           <input id="llm-key" type="password" value="${esc(cfg.apiKey)}" placeholder="sk-..." autocomplete="off" />
         </div>
-        <p class="muted small">密钥仅保存在本机浏览器 localStorage，用于直接调用你填写的接口，不会上传到本工具服务器。</p>
+        <div class="field">
+          <label for="llm-proxy">分析代理地址（可选，推荐）</label>
+          <input id="llm-proxy" type="url" value="${esc(cfg.proxy || '')}" placeholder="https://你的-worker.workers.dev/analyze" />
+        </div>
+        <p class="muted small">浏览器直连 LLM 接口常被 CORS 拦截；填写代理地址后由服务端代为请求。密钥仅存本机 localStorage，不上传到本工具服务器。</p>
         <div class="settings-foot">
           <button class="btn ghost" data-act="settings-clear">清除配置</button>
           <span class="spacer"></span>
@@ -378,9 +382,10 @@ async function onAction(act: string, el: HTMLElement) {
       const baseUrl = (document.querySelector<HTMLInputElement>('#llm-base')?.value || '').trim()
       const model = (document.querySelector<HTMLInputElement>('#llm-model')?.value || '').trim()
       const apiKey = (document.querySelector<HTMLInputElement>('#llm-key')?.value || '').trim()
-      saveLlmConfig({ baseUrl, model, apiKey })
+      const proxy = (document.querySelector<HTMLInputElement>('#llm-proxy')?.value || '').trim()
+      saveLlmConfig({ baseUrl, model, apiKey, proxy })
       settingsOpen = false
-      toast(apiKey ? '已保存，下次分析将使用 AI' : '已清除 AI 配置，将使用本地规则')
+      toast(proxy || apiKey ? '已保存，下次分析将使用 AI' : '已清除 AI 配置，将使用本地规则')
       render()
       break
     }
@@ -425,7 +430,10 @@ async function analyze() {
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 30000)
         try {
-          const enhanced = await requestLlm(cfg, meta, ctx.readme, { signal: controller.signal })
+          const proxy = cfg.proxy?.trim()
+          const enhanced = proxy
+            ? await requestProxy(proxy, meta, ctx.readme, controller.signal)
+            : await requestLlm(cfg, meta, ctx.readme, { signal: controller.signal })
           if (enhanced) {
             current = mergeEnhancement(current, enhanced)
             source = 'llm-local'
@@ -433,7 +441,14 @@ async function analyze() {
             toast('AI 返回无法解析，已使用本地规则', true)
           }
         } catch (err) {
-          toast(`AI 分析失败：${(err as Error).message}，已使用本地规则`, true)
+          const msg = (err as Error).message
+          const cors = /failed to fetch|networkerror|cors|load failed/i.test(msg)
+          toast(
+            cors
+              ? '浏览器直连被跨域拦截：请在设置里填写「分析代理地址」，或改用 Cloudflare 部署'
+              : `AI 分析失败：${msg}，已使用本地规则`,
+            true,
+          )
         } finally {
           clearTimeout(timer)
         }
