@@ -15,7 +15,7 @@ const SOURCE_LABEL: Record<AnalyzeSource, string> = {
   'llm-local': 'AI 分析 · 本地',
 }
 
-let backend: Backend
+let backend: Backend = new StaticBackend()
 let envInfo: EnvInfo = { mode: 'static', llmConfigured: false }
 let user: AuthUser | null = null
 let current: ProjectAnalysis | null = null
@@ -39,19 +39,26 @@ function uuid(): string {
 }
 
 async function init() {
+  // 先出界面，避免等接口导致空白期显得卡
+  render()
   envInfo = await detectEnv()
   backend = envInfo.mode === 'cloudflare' ? new CloudflareBackend() : new StaticBackend()
-  user = await backend.currentUser()
-  favorites = await backend.listFavorites()
+
+  // 用户信息与收藏并行拉取，减少一次往返
+  const [u, favs] = await Promise.all([backend.currentUser(), backend.listFavorites()])
+  user = u
+  favorites = favs
 
   // 登录跳转回来后，继续完成之前请求的 Star
   const pending = sessionStorage.getItem('gph.pendingStar')
   if (pending && user) {
     sessionStorage.removeItem('gph.pendingStar')
-    await doStar(pending)
+    void doStar(pending)
   }
-  await syncStarred()
   render()
+
+  // Star 状态校正放到后台，不阻塞首屏
+  if (user) void syncStarred().then(() => render())
 }
 
 /** 用 GitHub 上真实的 Star 列表校正收藏夹状态（解决「已 Star 仍显示未 Star」） */
