@@ -1,0 +1,531 @@
+import './style.css'
+import { collectRepoContext, parseGithubUrl } from './analyzer'
+import { CloudflareBackend } from './backend/cloudflare'
+import { StaticBackend } from './backend/static'
+import { detectEnv, type Backend } from './backend/interface'
+import { DEFAULT_LLM, mergeEnhancement, requestLlm } from './llm-core'
+import { hasLocalLlm, loadLlmConfig, saveLlmConfig } from './llm'
+import type { AnalyzeSource, AuthUser, EnvInfo, Favorite, ProjectAnalysis } from './types'
+
+const app = document.querySelector<HTMLDivElement>('#app')!
+
+const SOURCE_LABEL: Record<AnalyzeSource, string> = {
+  heuristic: '本地规则分析',
+  'llm-server': 'AI 分析 · 服务端',
+  'llm-local': 'AI 分析 · 本地',
+}
+
+let backend: Backend
+let envInfo: EnvInfo = { mode: 'static', llmConfigured: false }
+let user: AuthUser | null = null
+let current: ProjectAnalysis | null = null
+let source: AnalyzeSource = 'heuristic'
+let favorites: Favorite[] = []
+let view: 'favorites' | 'about' = 'favorites'
+let layout: 'card' | 'list' = 'card'
+let search = ''
+let busy = false
+let settingsOpen = false
+
+function esc(s: string): string {
+  return s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  )
+}
+
+function uuid(): string {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+async function init() {
+  envInfo = await detectEnv()
+  backend = envInfo.mode === 'cloudflare' ? new CloudflareBackend() : new StaticBackend()
+  user = await backend.currentUser()
+  favorites = await backend.listFavorites()
+
+  // 登录跳转回来后，继续完成之前请求的 Star
+  const pending = sessionStorage.getItem('gph.pendingStar')
+  if (pending && user) {
+    sessionStorage.removeItem('gph.pendingStar')
+    await doStar(pending)
+  }
+  render()
+}
+
+function render() {
+  app.innerHTML = `
+    <header class="topbar">
+      <div class="brand" data-act="home">
+        <span class="logo">GH</span>
+        <div><strong>项目分析 · 收藏夹</strong><small>GitHub Project Hub</small></div>
+      </div>
+      <div class="nav">
+        <button class="nav-btn ${view === 'favorites' ? 'active' : ''}" data-act="view-favorites">收藏夹 <span class="badge">${favorites.length}</span></button>
+        <button class="nav-btn ${view === 'about' ? 'active' : ''}" data-act="view-about">说明</button>
+      </div>
+      <div class="auth">
+        <button class="icon-btn" data-act="settings-open" title="AI 分析设置" aria-label="AI 分析设置">⚙</button>
+        <span class="mode-tag">${envInfo.mode === 'cloudflare' ? 'Cloudflare' : '静态站'}</span>
+        ${
+          user
+            ? `
+          <img class="avatar" src="${esc(user.avatarUrl)}" alt="" />
+          <span class="uname">${esc(user.login)}</span>
+          <button class="btn ghost sm" data-act="logout">退出</button>
+        `
+            : `<button class="btn sm" data-act="login">登录 GitHub</button>`
+        }
+      </div>
+    </header>
+
+    <main>
+      ${view === 'favorites' ? renderAnalyze() : renderAbout()}
+      ${view === 'favorites' ? renderResult() : ''}
+      ${view === 'favorites' ? renderFavorites() : ''}
+    </main>
+
+    ${renderSettings()}
+    <div id="toast" class="toast" aria-live="polite"></div>
+  `
+  bind()
+}
+
+function renderAnalyze() {
+  return `
+    <section class="panel analyze">
+      <h1>分析一个 GitHub 项目</h1>
+      <p class="muted">粘贴项目地址，生成项目名、分类、主要功能、适用场景与亮点${envInfo.llmConfigured || hasLocalLlm(loadLlmConfig()) ? '（AI 增强）' : ''}</p>
+      <div class="search-row">
+        <input id="url-input" type="url" placeholder="https://github.com/owner/repo 或 owner/repo" autocomplete="off" />
+        <button class="btn primary" data-act="analyze" ${busy ? 'disabled' : ''}>${busy ? '分析中…' : '分析项目'}</button>
+      </div>
+      <div class="examples muted">示例：
+        <button class="link" data-act="example" data-url="facebook/react">facebook/react</button>
+        <button class="link" data-act="example" data-url="vitejs/vite">vitejs/vite</button>
+        <button class="link" data-act="example" data-url="Minglink/dsh-jailbreak-workflow">Minglink/dsh-jailbreak-workflow</button>
+      </div>
+    </section>
+  `
+}
+
+function renderResult() {
+  if (!current) return ''
+  const a = current
+  return `
+    <section class="panel result">
+      <div class="result-head">
+        <div class="result-title">
+          <span class="chip">${esc(a.category)}</span>
+          <span class="chip ghost">${SOURCE_LABEL[source]}</span>
+          <h2>${esc(a.name)} <small>${esc(a.fullName)}</small></h2>
+        </div>
+        <div class="result-actions">
+          <button class="btn primary" data-act="save" ${busy ? 'disabled' : ''}>收藏</button>
+          <button class="btn" data-act="star" ${busy ? 'disabled' : ''} title="${user ? '点亮 Star' : '需要登录 GitHub'}">⭐ 点亮 Star</button>
+        </div>
+      </div>
+      <p class="desc">${esc(a.description)}</p>
+      <div class="grid2">
+        <div><h3>主要功能</h3><ul>${a.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+        <div><h3>适用场景</h3><ul>${a.scenarios.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="highlights"><h3>简要亮点</h3><div>${a.highlights.map((h) => `<span class="tag">${esc(h)}</span>`).join('')}</div></div>
+      <a class="repo-link" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)} ↗</a>
+    </section>
+  `
+}
+
+function renderFavorites() {
+  const kw = search.trim().toLowerCase()
+  const list = favorites.filter(
+    (f) =>
+      !kw || [f.name, f.category, f.description, f.url].some((v) => v.toLowerCase().includes(kw)),
+  )
+  return `
+    <section class="panel favorites">
+      <div class="fav-head">
+        <div><h2>我的收藏夹</h2><span class="muted">共 ${favorites.length} 个项目</span></div>
+        <div class="tools">
+          <input id="fav-search" class="sm-input" placeholder="搜索项目名 / 分类 / 地址" value="${esc(search)}" />
+          <div class="seg">
+            <button class="${layout === 'card' ? 'on' : ''}" data-act="layout-card">卡片</button>
+            <button class="${layout === 'list' ? 'on' : ''}" data-act="layout-list">列表</button>
+          </div>
+        </div>
+      </div>
+      ${
+        list.length === 0
+          ? `<div class="empty">${favorites.length ? '没有匹配的收藏' : '还没有收藏。分析项目后点击「收藏」即可加入。'}</div>`
+          : layout === 'card'
+            ? `<div class="cards">${list.map(cardHtml).join('')}</div>`
+            : `<div class="table">${list.map(listHtml).join('')}</div>`
+      }
+    </section>
+  `
+}
+
+function starBadge(f: Favorite): string {
+  if (f.starred) return '<span class="star ok">已 Star</span>'
+  if (f.starError) return `<span class="star err" title="${esc(f.starError)}">Star 未成功</span>`
+  return '<span class="star none">未 Star</span>'
+}
+
+function starButton(f: Favorite): string {
+  if (f.starred) return ''
+  return `<button class="btn sm" data-act="star-fav" data-id="${esc(f.id)}">点亮 Star</button>`
+}
+
+function cardHtml(f: Favorite): string {
+  return `
+    <article class="fav-card">
+      <div class="fc-top">
+        <h3>${esc(f.name)}</h3>
+        ${starBadge(f)}
+      </div>
+      <span class="chip sm">${esc(f.category)}</span>
+      <p class="fc-desc">${esc(f.description)}</p>
+      <div class="fc-meta">
+        <span>主要功能：${esc(f.features.slice(0, 3).join('、') || '—')}</span>
+        <span>适用场景：${esc(f.scenarios.slice(0, 2).join('、') || '—')}</span>
+      </div>
+      <div class="fc-foot">
+        <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
+        <div class="fc-actions">
+          ${starButton(f)}
+          <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
+        </div>
+      </div>
+      ${f.starError ? `<div class="star-msg">${esc(f.starError)}</div>` : ''}
+    </article>
+  `
+}
+
+function listHtml(f: Favorite): string {
+  return `
+    <div class="tr">
+      <div class="td name">${esc(f.name)}</div>
+      <div class="td" data-label="分类">${esc(f.category)}</div>
+      <div class="td desc-cell" data-label="介绍">${esc(f.description)}</div>
+      <div class="td" data-label="Star">${starBadge(f)}</div>
+      <div class="td"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a></div>
+      <div class="td action-cell">
+        ${starButton(f)}
+        <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
+      </div>
+    </div>
+  `
+}
+
+function renderAbout() {
+  return `
+    <section class="panel about">
+      <h2>关于这个工具</h2>
+      <ol>
+        <li><strong>分析</strong>：输入 GitHub 地址，读取公开仓库信息生成结构化分析；配置 AI 后由模型生成更准确的功能/场景/亮点。</li>
+        <li><strong>收藏</strong>：无需登录，确认有用后点「收藏」即可加入收藏夹。</li>
+        <li><strong>点亮 Star</strong>：需要登录 GitHub；与收藏相互独立，Star 失败不影响已收藏的记录。</li>
+        <li><strong>查看</strong>：收藏夹保存项目名、分类、地址与介绍，支持卡片 / 列表切换与搜索。</li>
+      </ol>
+      <h3>部署模式</h3>
+      <ul>
+        <li><strong>Cloudflare Pages + D1</strong>：GitHub OAuth 登录、服务端点 Star、D1 持久化收藏；AI 分析可用环境变量配置。</li>
+        <li><strong>GitHub Pages</strong>：纯静态；Token 仅存 sessionStorage，收藏存 localStorage（换设备不同步）。</li>
+      </ul>
+      <p class="muted">AI 分析为可选：服务端环境变量（Cloudflare）或浏览器本地设置均可，未配置时自动使用本地规则分析。</p>
+    </section>
+  `
+}
+
+function renderSettings() {
+  if (!settingsOpen) return ''
+  const cfg = loadLlmConfig()
+  return `
+    <div class="overlay" data-act="settings-close">
+      <div class="settings-card" role="dialog" aria-modal="true" aria-label="AI 分析设置">
+        <div class="settings-head">
+          <h2>AI 分析设置</h2>
+          <button class="icon-btn" data-act="settings-close" aria-label="关闭">✕</button>
+        </div>
+        ${
+          envInfo.llmConfigured
+            ? '<p class="muted">服务端已配置 AI（Cloudflare 环境变量），将优先使用服务端分析；下面的本地设置仅在服务端不可用时生效。</p>'
+            : '<p class="muted">填写 OpenAI 兼容接口即可启用 AI 分析；留空则使用本地规则分析。</p>'
+        }
+        <div class="field">
+          <label for="llm-base">Base URL</label>
+          <input id="llm-base" type="url" value="${esc(cfg.baseUrl)}" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div class="field">
+          <label for="llm-model">模型</label>
+          <input id="llm-model" type="text" value="${esc(cfg.model)}" placeholder="gpt-4o-mini" />
+        </div>
+        <div class="field">
+          <label for="llm-key">API Key</label>
+          <input id="llm-key" type="password" value="${esc(cfg.apiKey)}" placeholder="sk-..." autocomplete="off" />
+        </div>
+        <p class="muted small">密钥仅保存在本机浏览器 localStorage，用于直接调用你填写的接口，不会上传到本工具服务器。</p>
+        <div class="settings-foot">
+          <button class="btn ghost" data-act="settings-clear">清除配置</button>
+          <span class="spacer"></span>
+          <button class="btn" data-act="settings-close">取消</button>
+          <button class="btn primary" data-act="settings-save">保存</button>
+        </div>
+      </div>
+    </div>
+  `
+}
+
+function bind() {
+  app.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
+    el.addEventListener('click', () => onAction(el.dataset.act!, el))
+  })
+  // 点击设置面板内部不触发遮罩关闭
+  app.querySelector('.settings-card')?.addEventListener('click', (e) => e.stopPropagation())
+  const input = document.querySelector<HTMLInputElement>('#url-input')
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') analyze()
+  })
+  const favSearch = document.querySelector<HTMLInputElement>('#fav-search')
+  favSearch?.addEventListener('input', (e) => {
+    search = (e.target as HTMLInputElement).value
+    const holder = document.createElement('div')
+    holder.innerHTML = renderFavorites()
+    document.querySelector('.favorites')?.replaceWith(holder.firstElementChild!)
+    bind()
+    const fresh = document.querySelector<HTMLInputElement>('#fav-search')
+    fresh?.focus()
+    fresh?.setSelectionRange(fresh.value.length, fresh.value.length)
+  })
+}
+
+async function onAction(act: string, el: HTMLElement) {
+  switch (act) {
+    case 'home':
+    case 'view-favorites':
+      view = 'favorites'
+      render()
+      break
+    case 'view-about':
+      view = 'about'
+      render()
+      break
+    case 'layout-card':
+      layout = 'card'
+      render()
+      break
+    case 'layout-list':
+      layout = 'list'
+      render()
+      break
+    case 'example': {
+      const input = document.querySelector<HTMLInputElement>('#url-input')
+      if (input) {
+        input.value = el.dataset.url || ''
+        input.focus()
+      }
+      break
+    }
+    case 'login':
+      user = await backend.login()
+      if (backend.mode === 'static') {
+        user = (await backend.currentUser()) ?? user
+      }
+      render()
+      break
+    case 'logout':
+      await backend.logout()
+      user = null
+      toast('已退出登录')
+      render()
+      break
+    case 'analyze':
+      await analyze()
+      break
+    case 'save':
+      await save()
+      break
+    case 'star':
+      if (current) await doStar(current.url)
+      break
+    case 'star-fav': {
+      const fav = favorites.find((f) => f.id === el.dataset.id)
+      if (fav) await doStar(fav.url)
+      break
+    }
+    case 'delete':
+      await backend.deleteFavorite(el.dataset.id!)
+      favorites = await backend.listFavorites()
+      toast('已删除收藏')
+      render()
+      break
+    case 'settings-open':
+      settingsOpen = true
+      render()
+      break
+    case 'settings-close':
+      settingsOpen = false
+      render()
+      break
+    case 'settings-clear': {
+      saveLlmConfig({ ...DEFAULT_LLM })
+      settingsOpen = false
+      toast('已清除 AI 配置，将使用本地规则')
+      render()
+      break
+    }
+    case 'settings-save': {
+      const baseUrl = (document.querySelector<HTMLInputElement>('#llm-base')?.value || '').trim()
+      const model = (document.querySelector<HTMLInputElement>('#llm-model')?.value || '').trim()
+      const apiKey = (document.querySelector<HTMLInputElement>('#llm-key')?.value || '').trim()
+      saveLlmConfig({ baseUrl, model, apiKey })
+      settingsOpen = false
+      toast(apiKey ? '已保存，下次分析将使用 AI' : '已清除 AI 配置，将使用本地规则')
+      render()
+      break
+    }
+  }
+}
+
+async function analyze() {
+  const input = document.querySelector<HTMLInputElement>('#url-input')
+  const value = input?.value.trim() || ''
+  if (!parseGithubUrl(value)) {
+    toast('请输入有效的 GitHub 地址', true)
+    return
+  }
+  busy = true
+  render()
+  try {
+    const ctx = await collectRepoContext(value)
+    current = ctx.heuristic
+    source = 'heuristic'
+    const meta = {
+      name: ctx.heuristic.name,
+      fullName: ctx.heuristic.fullName,
+      description: ctx.heuristic.description,
+      language: ctx.heuristic.language,
+      topics: ctx.heuristic.topics,
+      stars: ctx.heuristic.stars,
+      forks: ctx.heuristic.forks,
+      license: ctx.heuristic.license,
+    }
+
+    if (envInfo.mode === 'cloudflare' && envInfo.llmConfigured) {
+      const enhanced = await backend.analyzeServer(meta, ctx.readme)
+      if (enhanced) {
+        current = mergeEnhancement(current, enhanced)
+        source = 'llm-server'
+      } else {
+        toast('AI 分析不可用，已使用本地规则', true)
+      }
+    } else {
+      const cfg = loadLlmConfig()
+      if (hasLocalLlm(cfg)) {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 30000)
+        try {
+          const enhanced = await requestLlm(cfg, meta, ctx.readme, { signal: controller.signal })
+          if (enhanced) {
+            current = mergeEnhancement(current, enhanced)
+            source = 'llm-local'
+          } else {
+            toast('AI 返回无法解析，已使用本地规则', true)
+          }
+        } catch (err) {
+          toast(`AI 分析失败：${(err as Error).message}，已使用本地规则`, true)
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+    }
+    toast('分析完成')
+  } catch (e) {
+    toast((e as Error).message, true)
+  } finally {
+    busy = false
+    render()
+  }
+}
+
+/** 收藏：不调用 Star、不需要登录 */
+async function save() {
+  if (!current) return
+  busy = true
+  render()
+  const a = current
+  const existing = favorites.find((f) => f.url === a.url)
+  const fav: Favorite = {
+    id: existing?.id || uuid(),
+    name: a.name,
+    category: a.category,
+    url: a.url,
+    description: a.description,
+    features: a.features,
+    scenarios: a.scenarios,
+    highlights: a.highlights,
+    collection: '默认收藏夹',
+    starred: existing?.starred ?? false,
+    starError: existing?.starError,
+    createdAt: existing?.createdAt || new Date().toISOString(),
+  }
+  try {
+    await backend.addFavorite(fav)
+    favorites = await backend.listFavorites()
+    toast('已加入收藏夹')
+  } catch (e) {
+    toast(`收藏写入失败：${(e as Error).message}`, true)
+  } finally {
+    busy = false
+    render()
+  }
+}
+
+/** 点亮 Star：需要登录；与收藏解耦，失败只提示 */
+async function doStar(url: string) {
+  const parsed = parseGithubUrl(url)
+  if (!parsed) {
+    toast('无法解析项目地址', true)
+    return
+  }
+  if (!user) {
+    sessionStorage.setItem('gph.pendingStar', url)
+    const u = await backend.login()
+    if (u) {
+      user = u
+      sessionStorage.removeItem('gph.pendingStar')
+    } else if (backend.mode === 'cloudflare') {
+      return // 正在跳转 GitHub 授权
+    } else {
+      const cu = await backend.currentUser()
+      if (!cu) {
+        toast('请先登录 GitHub 后再点亮 Star', true)
+        return
+      }
+      user = cu
+      sessionStorage.removeItem('gph.pendingStar')
+    }
+  }
+
+  const r = await backend.star({ owner: parsed.owner, repo: parsed.repo })
+  const fav = favorites.find((f) => f.url === url)
+  if (fav) {
+    fav.starred = r.status === 'starred' || r.status === 'already'
+    fav.starError = fav.starred ? undefined : r.message
+    await backend.addFavorite(fav)
+    favorites = await backend.listFavorites()
+  }
+  render()
+  toast(r.message, r.status === 'failed' || r.status === 'unauthorized')
+}
+
+let toastTimer: number | undefined
+function toast(msg: string, isError = false) {
+  const el = document.querySelector<HTMLDivElement>('#toast')!
+  el.textContent = msg
+  el.className = `toast show ${isError ? 'error' : ''}`
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => (el.className = 'toast'), 3200)
+}
+
+init()

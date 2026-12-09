@@ -1,0 +1,20 @@
+{
+  "name": "github-project-hub",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "GitHub 项目分析与收藏整理：分析、点 Star、收藏，支持 Cloudflare Pages 与 GitHub Pages 部署",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.5"
+  }
+}

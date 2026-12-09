@@ -1,0 +1,38 @@
+import type { LlmEnhancement, RepoMetaForLlm } from '../llm-core'
+import type { AuthUser, DeployMode, Favorite, EnvInfo, SaveResult, StarTarget } from '../types'
+
+/**
+ * 后端抽象：两种部署模式共用同一套接口。
+ * - cloudflare：OAuth + Star + D1 收藏，全部走 /api
+ * - static：PAT（仅 sessionStorage）+ localStorage 收藏，纯前端
+ */
+export interface Backend {
+  readonly mode: DeployMode
+  currentUser(): Promise<AuthUser | null>
+  /** 触发登录（Cloudflare 跳转 OAuth；static 弹出 PAT 输入） */
+  login(): Promise<AuthUser | null>
+  logout(): Promise<void>
+  /** 服务端 LLM 分析（仅 Cloudflare 且已配置时可用，否则返回 null） */
+  analyzeServer(meta: RepoMetaForLlm, readme: string): Promise<LlmEnhancement | null>
+  /** 为项目点亮 Star（需要登录）；返回状态与说明 */
+  star(target: StarTarget): Promise<SaveResult['star']>
+  listFavorites(): Promise<Favorite[]>
+  addFavorite(fav: Favorite): Promise<Favorite>
+  deleteFavorite(id: string): Promise<void>
+}
+
+/** 探测部署模式与服务端能力 */
+export async function detectEnv(): Promise<EnvInfo> {
+  try {
+    const res = await fetch('./api/config', { headers: { Accept: 'application/json' } })
+    if (res.ok) {
+      const data = (await res.json()) as { mode?: DeployMode; llm?: boolean }
+      if (data.mode === 'cloudflare') {
+        return { mode: 'cloudflare', llmConfigured: Boolean(data.llm) }
+      }
+    }
+  } catch {
+    /* 静态站点没有 /api，属正常 */
+  }
+  return { mode: 'static', llmConfigured: false }
+}
