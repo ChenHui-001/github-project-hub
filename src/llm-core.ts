@@ -151,10 +151,17 @@ export async function requestLlm(
 }
 
 /** 通用文本问答：返回模型原文，不做结构化解析 */
-export async function askLlm(
+/** 对话消息（OpenAI 格式） */
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+/** 多轮对话：带系统提示 + 历史消息，返回模型原文 */
+export async function askLlmMessages(
   config: LlmConfig,
   system: string,
-  user: string,
+  messages: ChatMessage[],
   opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
 ): Promise<string> {
   const doFetch = opts.fetchImpl ?? fetch
@@ -164,10 +171,7 @@ export async function askLlm(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
+      messages: [{ role: 'system', content: system }, ...messages],
       temperature: 0.4,
       stream: false,
     }),
@@ -191,6 +195,15 @@ export async function askLlm(
       ? content
       : ''
   return text.trim()
+}
+
+export async function askLlm(
+  config: LlmConfig,
+  system: string,
+  user: string,
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<string> {
+  return askLlmMessages(config, system, [{ role: 'user', content: user }], opts)
 }
 
 /** 用 AI 结果覆盖规则分析中可优化的字段，其余（名称/地址/star 等）保持 GitHub 事实 */

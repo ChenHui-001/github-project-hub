@@ -3,7 +3,7 @@ import { collectRepoContext, parseGithubUrl } from './analyzer'
 import { CloudflareBackend } from './backend/cloudflare'
 import { StaticBackend } from './backend/static'
 import { detectEnv, type Backend } from './backend/interface'
-import { DEFAULT_LLM, mergeEnhancement, requestLlm } from './llm-core'
+import { DEFAULT_LLM, mergeEnhancement, requestLlm, type ChatMessage } from './llm-core'
 import { hasLocalLlm, loadLlmConfig, requestProxy, saveLlmConfig } from './llm'
 import type { AnalyzeSource, AuthUser, EnvInfo, Favorite, ProjectAnalysis } from './types'
 
@@ -28,8 +28,9 @@ let busy = false
 let busyText = ''
 let askFav: Favorite | null = null
 let askBusy = false
-let askAnswer = ''
 let askQuestion = ''
+let askHistory: ChatMessage[] = []
+const ASK_KEY = 'gph.askHistory'
 let settingsOpen = false
 
 function esc(s: string): string {
@@ -41,6 +42,26 @@ function esc(s: string): string {
 
 function uuid(): string {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+/** 按项目 URL 读取/保存对话历史（localStorage，最多 20 条） */
+function loadAskHistory(url: string): ChatMessage[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(ASK_KEY) || '{}') as Record<string, ChatMessage[]>
+    const arr = all[url]
+    return Array.isArray(arr) ? arr.slice(-20) : []
+  } catch {
+    return []
+  }
+}
+function saveAskHistory(url: string, history: ChatMessage[]): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(ASK_KEY) || '{}') as Record<string, ChatMessage[]>
+    all[url] = history.slice(-20)
+    localStorage.setItem(ASK_KEY, JSON.stringify(all))
+  } catch {
+    /* 隐私模式忽略 */
+  }
 }
 
 async function init() {
@@ -280,22 +301,31 @@ function renderAbout() {
 
 function renderAskDialog() {
   if (!askFav) return ''
+  const bubbles = askHistory
+    .map(
+      (m) => `
+        <div class="chat-bubble ${m.role}">
+          <div class="chat-who">${m.role === 'user' ? '你' : '✦ AI'}</div>
+          <div class="chat-text">${esc(m.content).replace(/\n/g, '<br>')}</div>
+        </div>`,
+    )
+    .join('')
   return `
     <div class="overlay" data-act="ask-close">
       <div class="settings-card ask-card" role="dialog" aria-modal="true" aria-label="问 AI">
         <div class="settings-head">
           <h2>✦ 问 AI · ${esc(askFav.name)}</h2>
-          <button class="icon-btn" data-act="ask-close" aria-label="关闭">✕</button>
+          <div class="ask-head-actions">
+            ${askHistory.length ? '<button class="link" data-act="ask-clear">清空对话</button>' : ''}
+            <button class="icon-btn" data-act="ask-close" aria-label="关闭">✕</button>
+          </div>
         </div>
-        <p class="muted small">关于「${esc(askFav.name)}」，你想了解什么？例如：适不适合我的场景、有什么坑、和其他项目比如何。</p>
-        <div class="field">
-          <label for="ask-question">你的问题</label>
-          <textarea id="ask-question" class="ask-input" rows="4" placeholder="输入你想知道的…">${esc(askQuestion)}</textarea>
+        <p class="muted small">可以连续追问（如「它呢？」「展开第二点」），AI 会记住上下文。</p>
+        <div class="chat-log" id="chat-log">${bubbles || '<div class="chat-empty">还没有对话，问第一个问题吧。</div>'}${askBusy ? '<div class="chat-bubble assistant"><div class="chat-who">✦ AI</div><div class="chat-text muted">思考中…</div></div>' : ''}</div>
+        <div class="ask-compose">
+          <textarea id="ask-question" class="ask-input" rows="2" placeholder="输入你的问题，Enter 发送 / Shift+Enter 换行">${esc(askQuestion)}</textarea>
+          <button class="btn primary" data-act="ask-send" ${askBusy ? 'disabled' : ''}>${askBusy ? '…' : '发送'}</button>
         </div>
-        <div class="ask-actions">
-          <button class="btn primary" data-act="ask-send" ${askBusy ? 'disabled' : ''}>${askBusy ? '思考中…' : '发送'}</button>
-        </div>
-        ${askAnswer ? `<div class="ask-result">${esc(askAnswer).replace(/\n/g, '<br>')}</div>` : ''}
       </div>
     </div>
   `
@@ -356,6 +386,15 @@ function bind() {
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') analyze()
   })
+  const askInput = document.querySelector<HTMLTextAreaElement>('#ask-question')
+  askInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      void sendAsk()
+    }
+  })
+  const chatLog = document.querySelector<HTMLDivElement>('#chat-log')
+  if (chatLog) chatLog.scrollTop = chatLog.scrollHeight
   const favSearch = document.querySelector<HTMLInputElement>('#fav-search')
   favSearch?.addEventListener('input', (e) => {
     search = (e.target as HTMLInputElement).value
@@ -426,8 +465,8 @@ async function onAction(act: string, el: HTMLElement) {
     }
     case 'ask-open': {
       askFav = favorites.find((f) => f.id === el.dataset.id) || null
-      askAnswer = ''
       askQuestion = ''
+      askHistory = askFav ? loadAskHistory(askFav.url) : []
       render()
       break
     }
@@ -435,6 +474,14 @@ async function onAction(act: string, el: HTMLElement) {
       askFav = null
       askBusy = false
       render()
+      break
+    case 'ask-clear':
+      if (askFav) {
+        saveAskHistory(askFav.url, [])
+        askHistory = []
+        render()
+        toast('已清空该项目的对话')
+      }
       break
     case 'ask-send':
       await sendAsk()
@@ -648,23 +695,19 @@ async function sendAsk() {
     toast('请输入你的问题', true)
     return
   }
-  askQuestion = q
-  askBusy = true
-  askAnswer = ''
-  render()
-  // 重建后恢复输入与焦点
-  const ta = document.querySelector<HTMLTextAreaElement>('#ask-question')
-  if (ta) {
-    ta.value = q
-    ta.focus()
-  }
   const fav = favorites.find((f) => f.id === askFav!.id) || askFav
-  const answer = await backend.askProject(fav, q)
-  askBusy = false
-  askAnswer = answer
+  const url = fav.url
+  // 先把用户问题加入历史并显示
+  askQuestion = ''
+  askHistory = [...askHistory, { role: 'user', content: q }]
+  saveAskHistory(url, askHistory)
+  askBusy = true
   render()
-  const box = document.querySelector('.ask-result')
-  box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  const answer = await backend.askProject(fav, q, askHistory.slice(0, -1))
+  askBusy = false
+  askHistory = [...askHistory, { role: 'assistant', content: answer }]
+  saveAskHistory(url, askHistory)
+  render()
 }
 
 let toastTimer: number | undefined

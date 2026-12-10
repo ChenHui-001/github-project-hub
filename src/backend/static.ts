@@ -1,4 +1,4 @@
-import { askLlm, type LlmEnhancement } from '../llm-core'
+import { askLlmMessages, type ChatMessage, type LlmEnhancement } from '../llm-core'
 import { loadLlmConfig } from '../llm'
 import type { AuthUser, Favorite, SaveResult, StarTarget } from '../types'
 import type { Backend } from './interface'
@@ -102,7 +102,7 @@ export class StaticBackend implements Backend {
     }
   }
 
-  async askProject(fav: Favorite, question: string): Promise<string> {
+  async askProject(fav: Favorite, question: string, history: ChatMessage[] = []): Promise<string> {
     const cfg = loadLlmConfig()
     if (!cfg.apiKey && !cfg.proxy) return '未配置 AI：请在设置里填写接口或代理地址'
     const context = [
@@ -122,12 +122,12 @@ export class StaticBackend implements Backend {
         const res = await fetch(cfg.proxy, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fav, question, system }),
+          body: JSON.stringify({ fav, question, history }),
         })
         const data = (await res.json()) as { answer?: string }
         return data.answer || 'AI 未返回内容'
       }
-      return await askLlm(cfg, system, question)
+      return await askLlmMessages(cfg, system, [...history, { role: 'user', content: question }])
     } catch (e) {
       return `AI 回答失败：${(e as Error).message}`
     }

@@ -614,24 +614,68 @@ main {
 .ask-input:focus {
   border-color: var(--accent);
 }
-.ask-actions {
+.ask-head-actions {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+  align-items: center;
+  gap: 8px;
 }
-.ask-result {
-  margin-top: 14px;
-  padding: 12px 14px;
+.chat-log {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46vh;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0d1117;
+}
+.chat-empty {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  margin: auto 0;
+}
+.chat-bubble {
+  max-width: 88%;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+.chat-bubble.user {
+  align-self: flex-end;
+  background: rgba(88, 166, 255, 0.16);
+  border: 1px solid rgba(88, 166, 255, 0.3);
+}
+.chat-bubble.assistant {
+  align-self: flex-start;
+  background: var(--panel-2);
   border: 1px solid var(--border);
   border-left: 3px solid var(--gold);
-  border-radius: 6px;
-  background: var(--panel-2);
-  font-size: 14px;
-  line-height: 1.75;
-  max-height: 45vh;
-  overflow-y: auto;
+}
+.chat-who {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.chat-text {
   white-space: normal;
-  word-break: break-word;
+}
+.ask-compose {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.ask-compose .ask-input {
+  flex: 1;
+}
+.ask-compose .btn {
+  min-height: 44px;
 }
 
 /* ── 触屏基础 ── */

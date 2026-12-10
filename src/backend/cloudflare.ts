@@ -1,4 +1,4 @@
-import type { LlmEnhancement, RepoMetaForLlm } from '../llm-core'
+import type { ChatMessage, LlmEnhancement, RepoMetaForLlm } from '../llm-core'
 import type { AuthUser, Favorite, ProjectAnalysis, SaveResult, StarTarget } from '../types'
 import type { Backend } from './interface'
 
@@ -75,12 +75,12 @@ export class CloudflareBackend implements Backend {
     }
   }
 
-  async askProject(fav: Favorite, question: string): Promise<string> {
+  async askProject(fav: Favorite, question: string, history: ChatMessage[] = []): Promise<string> {
     try {
       const r = await this.api<{ answer?: string }>('/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fav, question }),
+        body: JSON.stringify({ fav, question, history }),
       })
       return r.answer || 'AI 未返回内容'
     } catch (e) {

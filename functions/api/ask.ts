@@ -1,5 +1,5 @@
 import { json, type Env } from '../_lib'
-import { askLlm } from '../../src/llm-core'
+import { askLlmMessages, type ChatMessage } from '../../src/llm-core'
 import type { Favorite } from '../../src/types'
 
 /**
@@ -10,9 +10,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!env.LLM_API_KEY) {
     return json({ answer: '服务端未配置 AI，暂时无法回答。请在 Cloudflare 配置 LLM_API_KEY。' })
   }
-  let body: { fav?: Favorite; question?: string }
+  let body: { fav?: Favorite; question?: string; history?: ChatMessage[] }
   try {
-    body = (await request.json()) as { fav?: Favorite; question?: string }
+    body = (await request.json()) as { fav?: Favorite; question?: string; history?: ChatMessage[] }
   } catch {
     return json({ answer: '请求体错误' }, 400)
   }
@@ -33,20 +33,32 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   ].join('\n')
 
   const system = [
-    '你是 GitHub 项目分析助手。基于提供的项目信息回答用户问题。',
+    '你是 GitHub 项目分析助手。基于提供的项目信息与之前的对话，连续回答用户问题。',
     '用中文、简洁、分点作答（≤ 300 字）；优先依据项目信息，信息不足时明确说明不确定，不要编造。',
+    '用户可能追问（如「它呢」「第二个呢」），请结合对话历史理解指代。',
     `项目信息：\n${context}`,
   ].join('\n')
 
+  // 只保留合法的历史消息，最多 20 条（10 轮），防止 token 爆炸
+  const history: ChatMessage[] = Array.isArray(body.history)
+    ? body.history
+        .filter(
+          (m): m is ChatMessage =>
+            (m?.role === 'user' || m?.role === 'assistant') && typeof m?.content === 'string',
+        )
+        .slice(-20)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
+    : []
+
   try {
-    const answer = await askLlm(
+    const answer = await askLlmMessages(
       {
         baseUrl: env.LLM_BASE_URL || 'https://api.deepseek.com',
         apiKey: env.LLM_API_KEY,
         model: env.LLM_MODEL || 'deepseek-flash',
       },
       system,
-      question,
+      [...history, { role: 'user', content: question }],
       { signal: AbortSignal.timeout(30000) },
     )
     return json({ answer: answer || 'AI 未返回内容，请换个问法再试。' })
