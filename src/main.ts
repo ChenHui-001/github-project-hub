@@ -41,6 +41,40 @@ function esc(s: string): string {
   )
 }
 
+/** 复制文本到剪贴板；非安全上下文或旧浏览器回退到 execCommand */
+async function copyText(text: string): Promise<boolean> {
+  if (!text) return false
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* 继续尝试回退方案 */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '-1000px'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    ta.setSelectionRange(0, text.length)
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/** 复制按钮：图标式，点击后短暂显示「已复制」 */
+function copyButton(url: string, label = '⧉', size: 'sm' | 'md' = 'sm'): string {
+  return `<button class="icon-copy ${size}" data-act="copy-url" data-url="${esc(url)}" title="复制项目地址" aria-label="复制项目地址">${label}</button>`
+}
+
 function uuid(): string {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
@@ -188,7 +222,10 @@ function renderResult() {
         <div><h3>适用场景</h3><ul>${a.scenarios.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>
       </div>
       <div class="highlights"><h3>简要亮点</h3><div>${a.highlights.map((h) => `<span class="tag">${esc(h)}</span>`).join('')}</div></div>
-      <a class="repo-link" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)} ↗</a>
+      <div class="fc-linkrow">
+        <a class="repo-link" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.url)} ↗</a>
+        ${copyButton(a.url, '⧉ 复制地址', 'md')}
+      </div>
     </section>
   `
 }
@@ -258,7 +295,10 @@ function cardHtml(f: Favorite): string {
         <span>主要功能：${esc(f.features.slice(0, 3).join('、') || '—')}</span>
         <span>适用场景：${esc(f.scenarios.slice(0, 2).join('、') || '—')}</span>
       </div>
-      <a class="fc-link" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
+      <div class="fc-linkrow">
+        <a class="fc-link" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
+        ${copyButton(f.url)}
+      </div>
       ${f.starError ? `<div class="star-msg">${esc(f.starError)}</div>` : ''}
       ${actionsHtml(f)}
     </article>
@@ -272,7 +312,7 @@ function listHtml(f: Favorite): string {
       <div class="td" data-label="分类">${esc(f.category)}</div>
       <div class="td desc-cell" data-label="介绍">${esc(f.description)}</div>
       <div class="td" data-label="Star">${starBadge(f)}</div>
-      <div class="td" data-label="链接"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a></div>
+      <div class="td" data-label="链接"><div class="link-row"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a>${copyButton(f.url)}</div></div>
       <div class="td action-cell">${actionsHtml(f)}</div>
     </div>
   `
@@ -491,6 +531,23 @@ async function onAction(act: string, el: HTMLElement) {
     case 'ask-send':
       await sendAsk()
       break
+    case 'copy-url': {
+      const url = el.dataset.url || ''
+      const ok = await copyText(url)
+      if (ok) {
+        const original = el.innerHTML
+        el.innerHTML = '✓ 已复制'
+        el.classList.add('copied')
+        window.setTimeout(() => {
+          el.innerHTML = original
+          el.classList.remove('copied')
+        }, 1500)
+        toast('已复制项目地址')
+      } else {
+        toast('复制失败，请长按地址手动复制', true)
+      }
+      break
+    }
     case 'delete':
       await backend.deleteFavorite(el.dataset.id!)
       favorites = await backend.listFavorites()
