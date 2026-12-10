@@ -160,6 +160,8 @@ async function syncStarred() {
   const names = await backend.listStarred()
   if (!names) return
   const set = new Set(names.map((n) => n.toLowerCase()))
+  knownStarred.clear()
+  for (const n of set) knownStarred.add(n)
   let changed = false
   for (const f of favorites) {
     const parsed = parseGithubUrl(f.url)
@@ -548,7 +550,7 @@ async function onAction(act: string, el: HTMLElement) {
       await analyze()
       break
     case 'save':
-      await save()
+      await save(el)
       break
     case 'star':
       if (current) await doStar(current.url, undefined, el)
@@ -603,12 +605,15 @@ async function onAction(act: string, el: HTMLElement) {
       }
       break
     }
-    case 'delete':
-      await backend.deleteFavorite(el.dataset.id!)
-      favorites = await backend.listFavorites()
+    case 'delete': {
+      const id = el.dataset.id!
+      await backend.deleteFavorite(id)
+      // 本地移除，不整页重绘
+      favorites = favorites.filter((f) => f.id !== id)
+      if (!refreshFavoritesView()) render()
       toast('已删除收藏')
-      render()
       break
+    }
     case 'toggle-theme':
       toggleTheme()
       render()
@@ -737,11 +742,18 @@ async function analyze() {
   }
 }
 
-/** 收藏：不调用 Star、不需要登录 */
-async function save() {
+/** 项目地址 → 归一化的 owner/repo 键，用于 Star 状态判断 */
+function repoKey(url: string): string {
+  const parsed = parseGithubUrl(url)
+  return parsed ? `${parsed.owner}/${parsed.repo}`.toLowerCase() : url.toLowerCase()
+}
+
+/** 本次会话内已知的 Star 集合（避免收藏时再拉一次 GitHub） */
+const knownStarred = new Set<string>()
+
+/** 收藏：只发一次写入请求，本地合并，不重绘整页 */
+async function save(btn?: HTMLElement) {
   if (!current) return
-  busy = true
-  render()
   const a = current
   const existing = favorites.find((f) => f.url === a.url)
   const fav: Favorite = {
@@ -754,20 +766,33 @@ async function save() {
     scenarios: a.scenarios,
     highlights: a.highlights,
     collection: '默认收藏夹',
-    starred: existing?.starred ?? false,
+    starred: existing?.starred ?? knownStarred.has(repoKey(a.url)),
     starError: existing?.starError,
     createdAt: existing?.createdAt || new Date().toISOString(),
   }
+
+  const originalText = btn?.textContent ?? ''
+  if (btn) {
+    btn.setAttribute('disabled', '')
+    btn.classList.add('is-busy')
+    btn.textContent = '收藏中…'
+  }
   try {
     await backend.addFavorite(fav)
-    favorites = await backend.listFavorites()
-    await syncStarred()
+    // 本地合并，省掉一次列表回读（原来是 POST + GET 两次往返）
+    const idx = favorites.findIndex((f) => f.url === fav.url)
+    if (idx >= 0) favorites[idx] = fav
+    else favorites.unshift(fav)
+    if (!refreshFavoritesView()) render()
     toast('已加入收藏夹')
   } catch (e) {
     toast(`收藏写入失败：${(e as Error).message}`, true)
   } finally {
-    busy = false
-    render()
+    if (btn) {
+      btn.removeAttribute('disabled')
+      btn.classList.remove('is-busy')
+      btn.textContent = originalText
+    }
   }
 }
 
@@ -819,12 +844,17 @@ async function doStar(url: string, opts?: { unstar?: boolean }, btn?: HTMLElemen
     }
   }
 
+  const isStarred = r.status === 'starred' || r.status === 'already'
+  const key = `${parsed.owner}/${parsed.repo}`.toLowerCase()
+  if (isStarred) knownStarred.add(key)
+  else if (r.status === 'unstarred') knownStarred.delete(key)
+
   const fav = favorites.find((f) => f.url === url)
   if (fav) {
-    fav.starred = r.status === 'starred' || r.status === 'already'
-    fav.starError = fav.starred ? undefined : r.status === 'unstarred' ? undefined : r.message
+    fav.starred = isStarred
+    fav.starError = isStarred || r.status === 'unstarred' ? undefined : r.message
     await backend.addFavorite(fav)
-    favorites = await backend.listFavorites()
+    // 本地已更新，不再回读列表
   }
   // 只重绘收藏列表，保持滚动位置与其他区域不变
   if (!refreshFavoritesView()) render()
