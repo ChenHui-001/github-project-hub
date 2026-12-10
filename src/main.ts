@@ -119,7 +119,10 @@ async function init() {
   render()
 
   // Star 状态校正放到后台，不阻塞首屏
-  if (user) void syncStarred().then(() => render())
+  if (user)
+    void syncStarred().then(() => {
+      if (!refreshFavoritesView()) render()
+    })
 }
 
 /** 用 GitHub 上真实的 Star 列表校正收藏夹状态（解决「已 Star 仍显示未 Star」） */
@@ -144,6 +147,8 @@ async function syncStarred() {
 }
 
 function render() {
+  // 重建 DOM 会丢滚动位置，先记住再恢复，避免看起来像整页刷新
+  const scrollY = window.scrollY
   app.innerHTML = `
     <header class="topbar">
       <div class="brand" data-act="home">
@@ -180,6 +185,22 @@ function render() {
     <div id="toast" class="toast" aria-live="polite"></div>
   `
   bind()
+  if (scrollY > 0) window.scrollTo(0, scrollY)
+}
+
+/** 只重绘收藏列表区域与角标，不重建整页（Star 切换等局部状态变化用） */
+function refreshFavoritesView(): boolean {
+  const panel = document.querySelector('.favorites')
+  if (!panel) return false
+  const tmp = document.createElement('div')
+  tmp.innerHTML = renderFavorites()
+  const next = tmp.firstElementChild
+  if (!next) return false
+  panel.replaceWith(next)
+  const badge = document.querySelector('.nav-btn .badge')
+  if (badge) badge.textContent = String(favorites.length)
+  bind()
+  return true
 }
 
 function renderAnalyze() {
@@ -414,14 +435,21 @@ function renderSettings() {
   `
 }
 
+let delegatesBound = false
+
 function bind() {
-  app.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
-    el.addEventListener('click', () => onAction(el.dataset.act!, el))
-  })
-  // 点击弹窗内部不触发遮罩关闭
-  app.querySelectorAll('.settings-card').forEach((card) => {
-    card.addEventListener('click', (e) => e.stopPropagation())
-  })
+  // 事件委托只挂一次：局部重绘后不会重复绑定，避免一次点击触发多次
+  if (!delegatesBound) {
+    delegatesBound = true
+    app.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement
+      const el = target.closest<HTMLElement>('[data-act]')
+      if (!el) return
+      // 点击弹窗内容不触发遮罩关闭
+      if (el.classList.contains('overlay') && target.closest('.settings-card')) return
+      void onAction(el.dataset.act!, el)
+    })
+  }
   const input = document.querySelector<HTMLInputElement>('#url-input')
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') analyze()
@@ -438,10 +466,7 @@ function bind() {
   const favSearch = document.querySelector<HTMLInputElement>('#fav-search')
   favSearch?.addEventListener('input', (e) => {
     search = (e.target as HTMLInputElement).value
-    const holder = document.createElement('div')
-    holder.innerHTML = renderFavorites()
-    document.querySelector('.favorites')?.replaceWith(holder.firstElementChild!)
-    bind()
+    refreshFavoritesView()
     const fresh = document.querySelector<HTMLInputElement>('#fav-search')
     fresh?.focus()
     fresh?.setSelectionRange(fresh.value.length, fresh.value.length)
@@ -496,11 +521,11 @@ async function onAction(act: string, el: HTMLElement) {
       await save()
       break
     case 'star':
-      if (current) await doStar(current.url)
+      if (current) await doStar(current.url, undefined, el)
       break
     case 'star-fav': {
       const fav = favorites.find((f) => f.id === el.dataset.id)
-      if (fav) await doStar(fav.url, { unstar: fav.starred })
+      if (fav) await doStar(fav.url, { unstar: fav.starred }, el)
       break
     }
     case 'ask-open': {
@@ -712,7 +737,7 @@ async function save() {
 }
 
 /** 点亮 / 取消 Star：需要登录；与收藏解耦，失败只提示 */
-async function doStar(url: string, opts?: { unstar?: boolean }) {
+async function doStar(url: string, opts?: { unstar?: boolean }, btn?: HTMLElement) {
   const parsed = parseGithubUrl(url)
   if (!parsed) {
     toast('无法解析项目地址', true)
@@ -738,7 +763,27 @@ async function doStar(url: string, opts?: { unstar?: boolean }) {
     }
   }
 
-  const r = await backend.star({ owner: parsed.owner, repo: parsed.repo, unstar })
+  // 按钮进入处理中状态，避免重复点击；不重建整页
+  const originalText = btn?.textContent ?? ''
+  if (btn) {
+    btn.setAttribute('disabled', '')
+    btn.classList.add('is-busy')
+    btn.textContent = unstar ? '取消中…' : '处理中…'
+  }
+
+  let r: { status: string; message: string } = { status: 'failed', message: 'Star 未完成' }
+  try {
+    r = await backend.star({ owner: parsed.owner, repo: parsed.repo, unstar })
+  } catch (e) {
+    r = { status: 'failed', message: (e as Error).message }
+  } finally {
+    if (btn) {
+      btn.removeAttribute('disabled')
+      btn.classList.remove('is-busy')
+      btn.textContent = originalText
+    }
+  }
+
   const fav = favorites.find((f) => f.url === url)
   if (fav) {
     fav.starred = r.status === 'starred' || r.status === 'already'
@@ -746,7 +791,8 @@ async function doStar(url: string, opts?: { unstar?: boolean }) {
     await backend.addFavorite(fav)
     favorites = await backend.listFavorites()
   }
-  render()
+  // 只重绘收藏列表，保持滚动位置与其他区域不变
+  if (!refreshFavoritesView()) render()
   toast(r.message, r.status === 'failed' || r.status === 'unauthorized')
 }
 
