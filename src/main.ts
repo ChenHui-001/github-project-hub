@@ -230,35 +230,37 @@ function starBadge(f: Favorite): string {
 
 function starButton(f: Favorite): string {
   const label = f.starred ? '取消 Star' : '点亮 Star'
-  return `<button class="btn sm ${f.starred ? 'btn-unstar' : ''}" data-act="star-fav" data-id="${esc(f.id)}">${label}</button>`
+  return `<button class="btn act ${f.starred ? 'btn-unstar' : 'btn-star'}" data-act="star-fav" data-id="${esc(f.id)}">${label}</button>`
 }
 
 function aiButton(f: Favorite): string {
-  return `<button class="btn sm btn-ai" data-act="ask-open" data-id="${esc(f.id)}" title="向 AI 提问这个项目">✦ 问 AI</button>`
+  return `<button class="btn act btn-ai" data-act="ask-open" data-id="${esc(f.id)}" title="向 AI 提问这个项目">✦ 问 AI</button>`
+}
+
+function deleteButton(f: Favorite): string {
+  return `<button class="btn act btn-del" data-act="delete" data-id="${esc(f.id)}" title="从收藏夹移除">删除</button>`
+}
+
+function actionsHtml(f: Favorite): string {
+  return `<div class="fc-actions">${aiButton(f)}${starButton(f)}${deleteButton(f)}</div>`
 }
 
 function cardHtml(f: Favorite): string {
   return `
     <article class="fav-card">
       <div class="fc-top">
-        <h3>${esc(f.name)}</h3>
+        <h3 title="${esc(f.name)}">${esc(f.name)}</h3>
         ${starBadge(f)}
       </div>
-      <span class="chip sm">${esc(f.category)}</span>
+      <div class="fc-tags"><span class="chip sm">${esc(f.category)}</span></div>
       <p class="fc-desc">${esc(f.description)}</p>
       <div class="fc-meta">
         <span>主要功能：${esc(f.features.slice(0, 3).join('、') || '—')}</span>
         <span>适用场景：${esc(f.scenarios.slice(0, 2).join('、') || '—')}</span>
       </div>
-      <div class="fc-foot">
-        <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
-        <div class="fc-actions">
-          ${aiButton(f)}
-          ${starButton(f)}
-          <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
-        </div>
-      </div>
+      <a class="fc-link" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
       ${f.starError ? `<div class="star-msg">${esc(f.starError)}</div>` : ''}
+      ${actionsHtml(f)}
     </article>
   `
 }
@@ -270,12 +272,8 @@ function listHtml(f: Favorite): string {
       <div class="td" data-label="分类">${esc(f.category)}</div>
       <div class="td desc-cell" data-label="介绍">${esc(f.description)}</div>
       <div class="td" data-label="Star">${starBadge(f)}</div>
-      <div class="td"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a></div>
-      <div class="td action-cell">
-        ${aiButton(f)}
-        ${starButton(f)}
-        <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
-      </div>
+      <div class="td" data-label="链接"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a></div>
+      <div class="td action-cell">${actionsHtml(f)}</div>
     </div>
   `
 }
