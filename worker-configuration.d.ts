@@ -25,3 +25,16 @@ interface PagesFunctionCtx<E = Record<string, unknown>> {
 type PagesFunction<E = Record<string, unknown>> = (
   context: PagesFunctionCtx<E>,
 ) => Response | Promise<Response>
+
+/** Cloudflare Cache API（用于仓库资料的短时缓存） */
+interface Cache {
+  match(request: Request | string): Promise<Response | undefined>
+  put(request: Request | string, response: Response): Promise<void>
+  delete(request: Request | string): Promise<boolean>
+}
+
+interface CacheStorage {
+  default: Cache
+}
+
+declare const caches: CacheStorage

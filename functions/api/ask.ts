@@ -1,20 +1,25 @@
 import { currentUser, json, type Env } from '../_lib'
+import { getDossier } from '../_repo'
 import { askLlmMessages, type ChatMessage } from '../../src/llm-core'
-import { collectRepoContext } from '../../src/analyzer'
 import type { Favorite } from '../../src/types'
 
 /**
  * 针对某个收藏项目回答用户的问题。
- * 除了收藏里已有的摘要，还会实时抓取仓库 README 作为真实上下文；
- * 密钥与抓取都在服务端完成。
+ * 每次提问都会实时获取项目详情（元数据 / 顶层结构 / package.json / Release / README），
+ * 结果做短时缓存（10 分钟）避免重复抓取。
  */
 export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!env.LLM_API_KEY) {
     return json({ answer: '服务端未配置 AI，暂时无法回答。请在 Cloudflare 配置 LLM_API_KEY。' })
   }
-  let body: { fav?: Favorite; question?: string; history?: ChatMessage[] }
+  let body: { fav?: Favorite; question?: string; history?: ChatMessage[]; force?: boolean }
   try {
-    body = (await request.json()) as { fav?: Favorite; question?: string; history?: ChatMessage[] }
+    body = (await request.json()) as {
+      fav?: Favorite
+      question?: string
+      history?: ChatMessage[]
+      force?: boolean
+    }
   } catch {
     return json({ answer: '请求体错误' }, 400)
   }
@@ -24,56 +29,31 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!question) return json({ answer: '请输入你的问题' }, 400)
   if (question.length > 1000) return json({ answer: '问题太长，请控制在 1000 字以内' }, 400)
 
-  // 实时抓取仓库信息与 README，让 AI 基于真实内容回答
-  let readme = ''
-  let live: { description?: string; topics?: string[]; language?: string | null; stars?: number } =
-    {}
-  try {
-    const { token } = await currentUser(request, env)
-    const ctx = await collectRepoContext(
-      fav.url,
-      AbortSignal.timeout(15000),
-      token || env.GITHUB_TOKEN,
-    )
-    readme = ctx.readme.slice(0, 8000)
-    live = {
-      description: ctx.meta.description || undefined,
-      topics: ctx.meta.topics,
-      language: ctx.meta.language,
-      stars: ctx.meta.stargazers_count,
-    }
-  } catch {
-    /* 抓取失败时退回仅用收藏摘要 */
-  }
+  // 实时获取项目详情（带缓存）
+  const { token } = await currentUser(request, env)
+  const dossier = await getDossier(fav.url, token || env.GITHUB_TOKEN, { force: body.force })
 
-  const context = [
-    `项目名：${fav.name}`,
+  const summary = [
+    `收藏时名称：${fav.name}`,
     `分类：${fav.category}`,
     `地址：${fav.url}`,
-    `收藏时的介绍：${fav.description}`,
-    live.description && live.description !== fav.description
-      ? `仓库最新描述：${live.description}`
-      : '',
-    live.language ? `主语言：${live.language}` : '',
-    typeof live.stars === 'number' ? `当前 Star：${live.stars}` : '',
-    live.topics?.length ? `Topics：${live.topics.join(', ')}` : '',
-    `主要功能：${(fav.features || []).join('、')}`,
-    `适用场景：${(fav.scenarios || []).join('、')}`,
-    `简要亮点：${(fav.highlights || []).join('、')}`,
-  ]
-    .filter(Boolean)
-    .join('\n')
+    `收藏时摘要：${fav.description}`,
+    `收藏时功能：${(fav.features || []).join('、')}`,
+    `收藏时场景：${(fav.scenarios || []).join('、')}`,
+  ].join('\n')
 
   const system = [
-    '你是 GitHub 项目分析助手。请基于下面提供的项目信息与 README 内容回答问题。',
-    '用中文、简洁、分点作答（≤ 400 字）；优先引用 README 与项目信息中的事实，信息不足时明确说明不确定，不要编造。',
+    '你是 GitHub 项目分析助手。请严格基于下面提供的项目资料回答问题。',
+    '用中文、简洁、分点作答（≤ 400 字）；优先引用资料中的事实（版本、依赖、目录、脚本、README 内容），',
+    '资料未覆盖的内容明确说明「资料中未提及」，不要凭印象编造。',
     '用户可能追问（如「它呢」「第二个呢」），请结合对话历史理解指代。',
     '',
-    '=== 项目信息 ===',
-    context,
-    ...(readme
-      ? ['', '=== README（节选） ===', readme]
-      : ['', '（未能获取到 README，仅依据上面的摘要作答）']),
+    '=== 收藏记录摘要 ===',
+    summary,
+    '',
+    dossier
+      ? `=== 实时项目资料（获取于 ${dossier.fetchedAt}${dossier.cached ? '，来自缓存' : ''}）===\n${dossier.text}`
+      : '（本次未能获取到仓库详情，只能依据上面的收藏摘要作答，请说明信息可能过时）',
   ].join('\n')
 
   // 只保留合法的历史消息，最多 20 条（10 轮），防止 token 爆炸
@@ -96,9 +76,13 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       },
       system,
       [...history, { role: 'user', content: question }],
-      { signal: AbortSignal.timeout(30000) },
+      { signal: AbortSignal.timeout(40000) },
     )
-    return json({ answer: answer || 'AI 未返回内容，请换个问法再试。' })
+    return json({
+      answer: answer || 'AI 未返回内容，请换个问法再试。',
+      cached: dossier?.cached ?? false,
+      fetchedAt: dossier?.fetchedAt ?? null,
+    })
   } catch (e) {
     return json({ answer: `AI 回答失败：${(e as Error).message}` }, 502)
   }

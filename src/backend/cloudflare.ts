@@ -75,12 +75,17 @@ export class CloudflareBackend implements Backend {
     }
   }
 
-  async askProject(fav: Favorite, question: string, history: ChatMessage[] = []): Promise<string> {
+  async askProject(
+    fav: Favorite,
+    question: string,
+    history: ChatMessage[] = [],
+    force = false,
+  ): Promise<string> {
     try {
       const r = await this.api<{ answer?: string }>('/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fav, question, history }),
+        body: JSON.stringify({ fav, question, history, force }),
       })
       return r.answer || 'AI 未返回内容'
     } catch (e) {

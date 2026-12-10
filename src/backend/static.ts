@@ -102,7 +102,12 @@ export class StaticBackend implements Backend {
     }
   }
 
-  async askProject(fav: Favorite, question: string, history: ChatMessage[] = []): Promise<string> {
+  async askProject(
+    fav: Favorite,
+    question: string,
+    history: ChatMessage[] = [],
+    force = false,
+  ): Promise<string> {
     const cfg = loadLlmConfig()
     if (!cfg.apiKey && !cfg.proxy) return '未配置 AI：请在设置里填写接口或代理地址'
     const context = [
@@ -122,7 +127,7 @@ export class StaticBackend implements Backend {
         const res = await fetch(cfg.proxy, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fav, question, history }),
+          body: JSON.stringify({ fav, question, history, force }),
         })
         const data = (await res.json()) as { answer?: string }
         return data.answer || 'AI 未返回内容'

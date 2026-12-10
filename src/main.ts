@@ -30,6 +30,7 @@ let askFav: Favorite | null = null
 let askBusy = false
 let askQuestion = ''
 let askHistory: ChatMessage[] = []
+let askForce = false
 const ASK_KEY = 'gph.askHistory'
 let settingsOpen = false
 
@@ -316,11 +317,12 @@ function renderAskDialog() {
         <div class="settings-head">
           <h2>✦ 问 AI · ${esc(askFav.name)}</h2>
           <div class="ask-head-actions">
+            <button class="link" data-act="ask-refresh" title="跳过缓存重新抓取仓库资料">${askForce ? '✓ 将重新抓取' : '刷新资料'}</button>
             ${askHistory.length ? '<button class="link" data-act="ask-clear">清空对话</button>' : ''}
             <button class="icon-btn" data-act="ask-close" aria-label="关闭">✕</button>
           </div>
         </div>
-        <p class="muted small">可以连续追问（如「它呢？」「展开第二点」），AI 会记住上下文。</p>
+        <p class="muted small">可以连续追问（如「它呢？」「展开第二点」），AI 会记住上下文。每次提问都会读取最新项目资料（10 分钟内走缓存）。</p>
         <div class="chat-log" id="chat-log">${bubbles || '<div class="chat-empty">还没有对话，问第一个问题吧。</div>'}${askBusy ? '<div class="chat-bubble assistant"><div class="chat-who">✦ AI</div><div class="chat-text muted">思考中…</div></div>' : ''}</div>
         <div class="ask-compose">
           <textarea id="ask-question" class="ask-input" rows="2" placeholder="输入你的问题，Enter 发送 / Shift+Enter 换行">${esc(askQuestion)}</textarea>
@@ -473,6 +475,11 @@ async function onAction(act: string, el: HTMLElement) {
     case 'ask-close':
       askFav = null
       askBusy = false
+      render()
+      break
+    case 'ask-refresh':
+      askForce = true
+      toast('下次提问将跳过缓存重新抓取项目资料')
       render()
       break
     case 'ask-clear':
@@ -703,7 +710,8 @@ async function sendAsk() {
   saveAskHistory(url, askHistory)
   askBusy = true
   render()
-  const answer = await backend.askProject(fav, q, askHistory.slice(0, -1))
+  const answer = await backend.askProject(fav, q, askHistory.slice(0, -1), askForce)
+  askForce = false
   askBusy = false
   askHistory = [...askHistory, { role: 'assistant', content: answer }]
   saveAskHistory(url, askHistory)
