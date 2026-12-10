@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #0d1117;
   --panel: #161b22;
   --panel-2: #1c2230;
@@ -9,6 +9,45 @@
   --accent-2: #3fb950;
   --danger: #f85149;
   --gold: #e3b341;
+  /* 涓婚鐩稿叧鐨勯潪璋冭壊鏉块鑹?*/
+  --input-bg: #0d1117;
+  --topbar-bg: rgba(13, 17, 23, 0.92);
+  --overlay-bg: rgba(0, 0, 0, 0.55);
+  --card-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --accent-soft: rgba(88, 166, 255, 0.15);
+  --accent-line: rgba(88, 166, 255, 0.3);
+  --gold-soft: rgba(227, 179, 65, 0.08);
+  --gold-line: rgba(227, 179, 65, 0.35);
+  --ok-soft: rgba(63, 185, 80, 0.15);
+  --ok-line: rgba(63, 185, 80, 0.3);
+  --danger-soft: rgba(248, 81, 73, 0.12);
+  --danger-line: rgba(248, 81, 73, 0.3);
+}
+
+/* 娴呰壊涓婚 */
+:root[data-theme='light'] {
+  --bg: #f6f8fa;
+  --panel: #ffffff;
+  --panel-2: #f0f3f7;
+  --border: #d0d7de;
+  --text: #1f2328;
+  --muted: #59636e;
+  --accent: #0969da;
+  --accent-2: #1a7f37;
+  --danger: #cf222e;
+  --gold: #9a6700;
+  --input-bg: #ffffff;
+  --topbar-bg: rgba(255, 255, 255, 0.92);
+  --overlay-bg: rgba(31, 35, 40, 0.45);
+  --card-shadow: 0 20px 60px rgba(31, 35, 40, 0.18);
+  --accent-soft: rgba(9, 105, 218, 0.1);
+  --accent-line: rgba(9, 105, 218, 0.25);
+  --gold-soft: rgba(154, 103, 0, 0.08);
+  --gold-line: rgba(154, 103, 0, 0.3);
+  --ok-soft: rgba(26, 127, 55, 0.1);
+  --ok-line: rgba(26, 127, 55, 0.25);
+  --danger-soft: rgba(207, 34, 46, 0.08);
+  --danger-line: rgba(207, 34, 46, 0.25);
 }
 
 * {
@@ -50,7 +89,7 @@ button {
   align-items: center;
   gap: 20px;
   padding: 10px 24px;
-  background: rgba(13, 17, 23, 0.92);
+  background: var(--topbar-bg);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
@@ -169,7 +208,7 @@ main {
 .search-row input,
 .sm-input {
   flex: 1;
-  background: #0d1117;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 6px;
@@ -238,9 +277,9 @@ main {
 }
 .chip {
   display: inline-block;
-  background: rgba(88, 166, 255, 0.15);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(88, 166, 255, 0.3);
+  border: 1px solid var(--accent-line);
   border-radius: 20px;
   padding: 2px 10px;
   font-size: 12px;
@@ -425,7 +464,7 @@ main {
 .link-row > a {
   white-space: nowrap;
 }
-/* 复制按钮 */
+/* 澶嶅埗鎸夐挳 */
 .icon-copy {
   flex: none;
   display: inline-flex;
@@ -472,14 +511,14 @@ main {
   white-space: nowrap;
 }
 .star.ok {
-  background: rgba(63, 185, 80, 0.15);
+  background: var(--ok-soft);
   color: var(--accent-2);
-  border: 1px solid rgba(63, 185, 80, 0.3);
+  border: 1px solid var(--ok-line);
 }
 .star.err {
-  background: rgba(248, 81, 73, 0.12);
+  background: var(--danger-soft);
   color: var(--danger);
-  border: 1px solid rgba(248, 81, 73, 0.3);
+  border: 1px solid var(--danger-line);
 }
 .star.none {
   background: var(--panel);
@@ -562,7 +601,7 @@ main {
   background: #b62324;
 }
 
-/* ── 结果操作与 AI 设置 ── */
+/* 鈹€鈹€ 缁撴灉鎿嶄綔涓?AI 璁剧疆 鈹€鈹€ */
 .result-title {
   min-width: 0;
 }
@@ -594,7 +633,7 @@ main {
   border-color: var(--border);
   background: var(--panel-2);
 }
-/* ── 操作按钮组：等宽等高，不再挤在一起 ── */
+/* 鈹€鈹€ 鎿嶄綔鎸夐挳缁勶細绛夊绛夐珮锛屼笉鍐嶆尋鍦ㄤ竴璧?鈹€鈹€ */
 .fc-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -620,8 +659,8 @@ main {
   text-overflow: ellipsis;
 }
 .btn.btn-star {
-  border-color: rgba(227, 179, 65, 0.35);
-  background: rgba(227, 179, 65, 0.08);
+  border-color: var(--gold-line);
+  background: var(--gold-soft);
   color: var(--gold);
 }
 .btn.btn-star:hover {
@@ -650,7 +689,7 @@ main {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay-bg);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -661,7 +700,7 @@ main {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 18px 20px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--card-shadow);
 }
 .settings-head {
   display: flex;
@@ -684,7 +723,7 @@ main {
 }
 .field input {
   width: 100%;
-  background: #0d1117;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 6px;
@@ -705,11 +744,11 @@ main {
   flex: 1;
 }
 
-/* ── 收藏操作：问 AI / Star / 取消 Star ── */
+/* 鈹€鈹€ 鏀惰棌鎿嶄綔锛氶棶 AI / Star / 鍙栨秷 Star 鈹€鈹€ */
 .btn-ai {
   color: var(--gold);
   border-color: rgba(227, 179, 65, 0.4);
-  background: rgba(227, 179, 65, 0.08);
+  background: var(--gold-soft);
 }
 .btn-ai:hover {
   border-color: var(--gold);
@@ -729,7 +768,7 @@ main {
 }
 .ask-input {
   width: 100%;
-  background: #0d1117;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 6px;
@@ -759,7 +798,7 @@ main {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #0d1117;
+  background: var(--input-bg);
 }
 .chat-empty {
   color: var(--muted);
@@ -778,7 +817,7 @@ main {
 .chat-bubble.user {
   align-self: flex-end;
   background: rgba(88, 166, 255, 0.16);
-  border: 1px solid rgba(88, 166, 255, 0.3);
+  border: 1px solid var(--accent-line);
 }
 .chat-bubble.assistant {
   align-self: flex-start;
@@ -807,7 +846,7 @@ main {
   min-height: 44px;
 }
 
-/* ── 触屏基础 ── */
+/* 鈹€鈹€ 瑙﹀睆鍩虹 鈹€鈹€ */
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -819,7 +858,7 @@ a,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 平板 */
+/* 骞虫澘 */
 @media (max-width: 720px) {
   .grid2 {
     grid-template-columns: 1fr;
@@ -842,7 +881,7 @@ a,
   }
 }
 
-/* 手机 */
+/* 鎵嬫満 */
 @media (max-width: 640px) {
   .topbar {
     padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
@@ -886,7 +925,7 @@ a,
     font-size: 17px;
   }
 
-  /* 输入行竖排、全宽、48px 触控高度，16px 字号避免 iOS 聚焦缩放 */
+  /* 杈撳叆琛岀珫鎺掋€佸叏瀹姐€?8px 瑙︽帶楂樺害锛?6px 瀛楀彿閬垮厤 iOS 鑱氱劍缂╂斁 */
   .search-row {
     flex-direction: column;
     gap: 8px;
@@ -909,7 +948,7 @@ a,
     padding: 6px 4px;
   }
 
-  /* 分析结果：标题与按钮竖排 */
+  /* 鍒嗘瀽缁撴灉锛氭爣棰樹笌鎸夐挳绔栨帓 */
   .result-head {
     flex-direction: column;
     align-items: stretch;
@@ -930,7 +969,7 @@ a,
     padding: 5px 10px;
   }
 
-  /* 收藏夹头部竖排 */
+  /* 鏀惰棌澶瑰ご閮ㄧ珫鎺?*/
   .fav-head {
     flex-direction: column;
     align-items: stretch;
@@ -956,7 +995,7 @@ a,
     font-size: 14px;
   }
 
-  /* 卡片单列 */
+  /* 鍗＄墖鍗曞垪 */
   .cards {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -968,7 +1007,7 @@ a,
   .fc-desc {
     -webkit-line-clamp: 4;
   }
-  /* 移动端：地址保持单行省略，复制按钮加大触控区 */
+  /* 绉诲姩绔細鍦板潃淇濇寔鍗曡鐪佺暐锛屽鍒舵寜閽姞澶цЕ鎺у尯 */
   .fc-link {
     white-space: nowrap;
     word-break: normal;
@@ -985,13 +1024,13 @@ a,
   .link-row {
     gap: 8px;
   }
-  /* 移动端按钮加高，便于点按 */
+  /* 绉诲姩绔寜閽姞楂橈紝渚夸簬鐐规寜 */
   .btn.act {
     height: 40px;
     font-size: 13px;
   }
 
-  /* 列表：改为堆叠卡片，字段带标签 */
+  /* 鍒楄〃锛氭敼涓哄爢鍙犲崱鐗囷紝瀛楁甯︽爣绛?*/
   .table {
     border: 0;
     border-radius: 0;
@@ -1043,7 +1082,7 @@ a,
     align-items: center;
     min-height: 36px;
   }
-  /* 操作按钮组占满一行、三等分 */
+  /* 鎿嶄綔鎸夐挳缁勫崰婊′竴琛屻€佷笁绛夊垎 */
   .tr .action-cell {
     flex: 1 1 100%;
     margin-top: 4px;
@@ -1056,7 +1095,7 @@ a,
     padding: 36px 12px;
   }
 
-  /* Toast 避开底部安全区 */
+  /* Toast 閬垮紑搴曢儴瀹夊叏鍖?*/
   .toast {
     bottom: calc(16px + env(safe-area-inset-bottom));
     max-width: calc(100vw - 32px);
@@ -1083,7 +1122,7 @@ a,
   }
 }
 
-/* 超小屏 */
+/* 瓒呭皬灞?*/
 @media (max-width: 380px) {
   .brand strong {
     font-size: 14px;

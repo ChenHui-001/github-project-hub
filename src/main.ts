@@ -34,6 +34,35 @@ let askForce = false
 const ASK_KEY = 'gph.askHistory'
 let settingsOpen = false
 
+/* ── 主题：深色 / 浅色，存 localStorage ── */
+const THEME_KEY = 'gph.theme'
+type Theme = 'dark' | 'light'
+let theme: Theme = (() => {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+})()
+
+function applyTheme(): void {
+  document.documentElement.dataset.theme = theme
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (meta) meta.content = theme === 'light' ? '#f6f8fa' : '#0d1117'
+}
+
+function toggleTheme(): void {
+  theme = theme === 'dark' ? 'light' : 'dark'
+  try {
+    localStorage.setItem(THEME_KEY, theme)
+  } catch {
+    /* 隐私模式忽略 */
+  }
+  applyTheme()
+}
+
+applyTheme()
+
 function esc(s: string): string {
   return s.replace(
     /[&<>"']/g,
@@ -160,6 +189,7 @@ function render() {
         <button class="nav-btn ${view === 'about' ? 'active' : ''}" data-act="view-about">说明</button>
       </div>
       <div class="auth">
+        <button class="icon-btn" data-act="toggle-theme" title="${theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}" aria-label="切换主题">${theme === 'dark' ? '☀' : '🌙'}</button>
         <button class="icon-btn" data-act="settings-open" title="AI 分析设置" aria-label="AI 分析设置">⚙</button>
         <span class="mode-tag">${envInfo.mode === 'cloudflare' ? 'Cloudflare' : '静态站'}</span>
         ${
@@ -578,6 +608,11 @@ async function onAction(act: string, el: HTMLElement) {
       favorites = await backend.listFavorites()
       toast('已删除收藏')
       render()
+      break
+    case 'toggle-theme':
+      toggleTheme()
+      render()
+      toast(theme === 'light' ? '已切换到浅色主题' : '已切换到深色主题')
       break
     case 'settings-open':
       settingsOpen = true
