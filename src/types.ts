@@ -61,7 +61,7 @@ export interface Favorite {
 export interface SaveResult {
   favorite: Favorite
   star: {
-    status: 'starred' | 'already' | 'unauthorized' | 'failed' | 'skipped'
+    status: 'starred' | 'already' | 'unstarred' | 'unauthorized' | 'failed' | 'skipped'
     message: string
   }
 }
@@ -83,6 +83,14 @@ export interface EnvInfo {
 export interface StarTarget {
   owner: string
   repo: string
+  /** true = 取消 Star（DELETE），默认点亮（PUT） */
+  unstar?: boolean
+}
+
+/** AI 问答结果 */
+export interface AskAnswer {
+  answer: string
+  source: 'ai' | 'error'
 }
 
 /** 当前用户（Cloudflare OAuth 下） */

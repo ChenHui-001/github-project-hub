@@ -1,4 +1,5 @@
-import type { LlmEnhancement } from '../llm-core'
+import { askLlm, type LlmEnhancement } from '../llm-core'
+import { loadLlmConfig } from '../llm'
 import type { AuthUser, Favorite, SaveResult, StarTarget } from '../types'
 import type { Backend } from './interface'
 
@@ -73,16 +74,24 @@ export class StaticBackend implements Backend {
     if (!this.token) {
       return { status: 'unauthorized', message: '未授权：请先登录 GitHub 后再点亮 Star' }
     }
-    const { owner, repo } = target
+    const { owner, repo, unstar } = target
+    const url = `https://api.github.com/user/starred/${owner}/${repo}`
+    const headers = {
+      Authorization: `Bearer ${this.token}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'gph',
+    }
     try {
-      const check = await fetch(`https://api.github.com/user/starred/${owner}/${repo}`, {
-        headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github+json' },
-      })
-      if (check.status === 204) return { status: 'already', message: '该项目此前已 Star' }
-      const res = await fetch(`https://api.github.com/user/starred/${owner}/${repo}`, {
-        method: 'PUT',
-        headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/vnd.github+json' },
-      })
+      const check = await fetch(url, { headers })
+      const isStarred = check.status === 204
+      if (unstar) {
+        if (!isStarred) return { status: 'starred', message: '该项目此前未 Star，无需取消' }
+        const del = await fetch(url, { method: 'DELETE', headers })
+        if (del.status === 204) return { status: 'unstarred', message: '已取消 Star' }
+        return { status: 'failed', message: `取消 Star 失败（HTTP ${del.status}）` }
+      }
+      if (isStarred) return { status: 'already', message: '该项目此前已 Star' }
+      const res = await fetch(url, { method: 'PUT', headers })
       if (res.status === 204) return { status: 'starred', message: '已点亮 Star ⭐' }
       if (res.status === 401 || res.status === 403) {
         return { status: 'unauthorized', message: 'Token 无效或权限不足，未能点亮 Star' }
@@ -90,6 +99,37 @@ export class StaticBackend implements Backend {
       return { status: 'failed', message: `Star 失败（HTTP ${res.status}）` }
     } catch (e) {
       return { status: 'failed', message: `Star 请求异常：${(e as Error).message}` }
+    }
+  }
+
+  async askProject(fav: Favorite, question: string): Promise<string> {
+    const cfg = loadLlmConfig()
+    if (!cfg.apiKey && !cfg.proxy) return '未配置 AI：请在设置里填写接口或代理地址'
+    const context = [
+      `项目名：${fav.name}`,
+      `分类：${fav.category}`,
+      `地址：${fav.url}`,
+      `介绍：${fav.description}`,
+      `主要功能：${(fav.features || []).join('、')}`,
+      `适用场景：${(fav.scenarios || []).join('、')}`,
+      `简要亮点：${(fav.highlights || []).join('、')}`,
+    ].join('\n')
+    const system =
+      '你是 GitHub 项目分析助手，用中文简洁分点作答（≤300字），优先依据项目信息，不足则说明不确定，不要编造。\n项目信息：\n' +
+      context
+    try {
+      if (cfg.proxy) {
+        const res = await fetch(cfg.proxy, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fav, question, system }),
+        })
+        const data = (await res.json()) as { answer?: string }
+        return data.answer || 'AI 未返回内容'
+      }
+      return await askLlm(cfg, system, question)
+    } catch (e) {
+      return `AI 回答失败：${(e as Error).message}`
     }
   }
 

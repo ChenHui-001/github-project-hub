@@ -150,6 +150,49 @@ export async function requestLlm(
   return parseEnhancement(text)
 }
 
+/** 通用文本问答：返回模型原文，不做结构化解析 */
+export async function askLlm(
+  config: LlmConfig,
+  system: string,
+  user: string,
+  opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<string> {
+  const doFetch = opts.fetchImpl ?? fetch
+  const base = config.baseUrl.replace(/\/+$/, '')
+  const res = await doFetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+    body: JSON.stringify({
+      model: config.model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      temperature: 0.4,
+      stream: false,
+    }),
+    signal: opts.signal,
+  })
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(
+      `LLM 请求失败（HTTP ${res.status}）${detail ? `：${detail.slice(0, 200)}` : ''}`,
+    )
+  }
+  const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] }
+  const content = data.choices?.[0]?.message?.content
+  const text = Array.isArray(content)
+    ? content
+        .map((c) =>
+          typeof c === 'object' && c && 'text' in c ? String((c as { text: unknown }).text) : '',
+        )
+        .join('')
+    : typeof content === 'string'
+      ? content
+      : ''
+  return text.trim()
+}
+
 /** 用 AI 结果覆盖规则分析中可优化的字段，其余（名称/地址/star 等）保持 GitHub 事实 */
 export function mergeEnhancement(base: ProjectAnalysis, e: LlmEnhancement): ProjectAnalysis {
   return {

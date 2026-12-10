@@ -26,6 +26,10 @@ let layout: 'card' | 'list' = 'card'
 let search = ''
 let busy = false
 let busyText = ''
+let askFav: Favorite | null = null
+let askBusy = false
+let askAnswer = ''
+let askQuestion = ''
 let settingsOpen = false
 
 function esc(s: string): string {
@@ -116,6 +120,7 @@ function render() {
     </main>
 
     ${renderSettings()}
+    ${renderAskDialog()}
     <div id="toast" class="toast" aria-live="polite"></div>
   `
   bind()
@@ -202,8 +207,12 @@ function starBadge(f: Favorite): string {
 }
 
 function starButton(f: Favorite): string {
-  if (f.starred) return ''
-  return `<button class="btn sm" data-act="star-fav" data-id="${esc(f.id)}">点亮 Star</button>`
+  const label = f.starred ? '取消 Star' : '点亮 Star'
+  return `<button class="btn sm ${f.starred ? 'btn-unstar' : ''}" data-act="star-fav" data-id="${esc(f.id)}">${label}</button>`
+}
+
+function aiButton(f: Favorite): string {
+  return `<button class="btn sm btn-ai" data-act="ask-open" data-id="${esc(f.id)}" title="向 AI 提问这个项目">✦ 问 AI</button>`
 }
 
 function cardHtml(f: Favorite): string {
@@ -222,6 +231,7 @@ function cardHtml(f: Favorite): string {
       <div class="fc-foot">
         <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url.replace(/^https?:\/\//, ''))} ↗</a>
         <div class="fc-actions">
+          ${aiButton(f)}
           ${starButton(f)}
           <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
         </div>
@@ -240,6 +250,7 @@ function listHtml(f: Favorite): string {
       <div class="td" data-label="Star">${starBadge(f)}</div>
       <div class="td"><a href="${esc(f.url)}" target="_blank" rel="noopener">打开 ↗</a></div>
       <div class="td action-cell">
+        ${aiButton(f)}
         ${starButton(f)}
         <button class="link danger" data-act="delete" data-id="${esc(f.id)}">删除</button>
       </div>
@@ -264,6 +275,29 @@ function renderAbout() {
       </ul>
       <p class="muted">AI 分析为可选：服务端环境变量（Cloudflare）或浏览器本地设置均可，未配置时自动使用本地规则分析。</p>
     </section>
+  `
+}
+
+function renderAskDialog() {
+  if (!askFav) return ''
+  return `
+    <div class="overlay" data-act="ask-close">
+      <div class="settings-card ask-card" role="dialog" aria-modal="true" aria-label="问 AI">
+        <div class="settings-head">
+          <h2>✦ 问 AI · ${esc(askFav.name)}</h2>
+          <button class="icon-btn" data-act="ask-close" aria-label="关闭">✕</button>
+        </div>
+        <p class="muted small">关于「${esc(askFav.name)}」，你想了解什么？例如：适不适合我的场景、有什么坑、和其他项目比如何。</p>
+        <div class="field">
+          <label for="ask-question">你的问题</label>
+          <textarea id="ask-question" class="ask-input" rows="4" placeholder="输入你想知道的…">${esc(askQuestion)}</textarea>
+        </div>
+        <div class="ask-actions">
+          <button class="btn primary" data-act="ask-send" ${askBusy ? 'disabled' : ''}>${askBusy ? '思考中…' : '发送'}</button>
+        </div>
+        ${askAnswer ? `<div class="ask-result">${esc(askAnswer).replace(/\n/g, '<br>')}</div>` : ''}
+      </div>
+    </div>
   `
 }
 
@@ -314,8 +348,10 @@ function bind() {
   app.querySelectorAll<HTMLElement>('[data-act]').forEach((el) => {
     el.addEventListener('click', () => onAction(el.dataset.act!, el))
   })
-  // 点击设置面板内部不触发遮罩关闭
-  app.querySelector('.settings-card')?.addEventListener('click', (e) => e.stopPropagation())
+  // 点击弹窗内部不触发遮罩关闭
+  app.querySelectorAll('.settings-card').forEach((card) => {
+    card.addEventListener('click', (e) => e.stopPropagation())
+  })
   const input = document.querySelector<HTMLInputElement>('#url-input')
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') analyze()
@@ -385,9 +421,24 @@ async function onAction(act: string, el: HTMLElement) {
       break
     case 'star-fav': {
       const fav = favorites.find((f) => f.id === el.dataset.id)
-      if (fav) await doStar(fav.url)
+      if (fav) await doStar(fav.url, { unstar: fav.starred })
       break
     }
+    case 'ask-open': {
+      askFav = favorites.find((f) => f.id === el.dataset.id) || null
+      askAnswer = ''
+      askQuestion = ''
+      render()
+      break
+    }
+    case 'ask-close':
+      askFav = null
+      askBusy = false
+      render()
+      break
+    case 'ask-send':
+      await sendAsk()
+      break
     case 'delete':
       await backend.deleteFavorite(el.dataset.id!)
       favorites = await backend.listFavorites()
@@ -551,13 +602,14 @@ async function save() {
   }
 }
 
-/** 点亮 Star：需要登录；与收藏解耦，失败只提示 */
-async function doStar(url: string) {
+/** 点亮 / 取消 Star：需要登录；与收藏解耦，失败只提示 */
+async function doStar(url: string, opts?: { unstar?: boolean }) {
   const parsed = parseGithubUrl(url)
   if (!parsed) {
     toast('无法解析项目地址', true)
     return
   }
+  const unstar = opts?.unstar === true
   if (!user) {
     sessionStorage.setItem('gph.pendingStar', url)
     const u = await backend.login()
@@ -577,16 +629,42 @@ async function doStar(url: string) {
     }
   }
 
-  const r = await backend.star({ owner: parsed.owner, repo: parsed.repo })
+  const r = await backend.star({ owner: parsed.owner, repo: parsed.repo, unstar })
   const fav = favorites.find((f) => f.url === url)
   if (fav) {
     fav.starred = r.status === 'starred' || r.status === 'already'
-    fav.starError = fav.starred ? undefined : r.message
+    fav.starError = fav.starred ? undefined : r.status === 'unstarred' ? undefined : r.message
     await backend.addFavorite(fav)
     favorites = await backend.listFavorites()
   }
   render()
   toast(r.message, r.status === 'failed' || r.status === 'unauthorized')
+}
+
+async function sendAsk() {
+  if (!askFav || askBusy) return
+  const q = document.querySelector<HTMLTextAreaElement>('#ask-question')?.value.trim() || ''
+  if (!q) {
+    toast('请输入你的问题', true)
+    return
+  }
+  askQuestion = q
+  askBusy = true
+  askAnswer = ''
+  render()
+  // 重建后恢复输入与焦点
+  const ta = document.querySelector<HTMLTextAreaElement>('#ask-question')
+  if (ta) {
+    ta.value = q
+    ta.focus()
+  }
+  const fav = favorites.find((f) => f.id === askFav!.id) || askFav
+  const answer = await backend.askProject(fav, q)
+  askBusy = false
+  askAnswer = answer
+  render()
+  const box = document.querySelector('.ask-result')
+  box?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
 }
 
 let toastTimer: number | undefined

@@ -1,0 +1,56 @@
+import { json, type Env } from '../_lib'
+import { askLlm } from '../../src/llm-core'
+import type { Favorite } from '../../src/types'
+
+/**
+ * 针对某个收藏项目回答用户的问题。
+ * 用收藏夹里已保存的分析信息作为上下文，调用服务端 LLM；密钥不出服务端。
+ */
+export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
+  if (!env.LLM_API_KEY) {
+    return json({ answer: '服务端未配置 AI，暂时无法回答。请在 Cloudflare 配置 LLM_API_KEY。' })
+  }
+  let body: { fav?: Favorite; question?: string }
+  try {
+    body = (await request.json()) as { fav?: Favorite; question?: string }
+  } catch {
+    return json({ answer: '请求体错误' }, 400)
+  }
+  const fav = body.fav
+  const question = String(body.question || '').trim()
+  if (!fav?.name || !fav.url) return json({ answer: '缺少项目信息' }, 400)
+  if (!question) return json({ answer: '请输入你的问题' }, 400)
+  if (question.length > 1000) return json({ answer: '问题太长，请控制在 1000 字以内' }, 400)
+
+  const context = [
+    `项目名：${fav.name}`,
+    `分类：${fav.category}`,
+    `地址：${fav.url}`,
+    `介绍：${fav.description}`,
+    `主要功能：${(fav.features || []).join('、')}`,
+    `适用场景：${(fav.scenarios || []).join('、')}`,
+    `简要亮点：${(fav.highlights || []).join('、')}`,
+  ].join('\n')
+
+  const system = [
+    '你是 GitHub 项目分析助手。基于提供的项目信息回答用户问题。',
+    '用中文、简洁、分点作答（≤ 300 字）；优先依据项目信息，信息不足时明确说明不确定，不要编造。',
+    `项目信息：\n${context}`,
+  ].join('\n')
+
+  try {
+    const answer = await askLlm(
+      {
+        baseUrl: env.LLM_BASE_URL || 'https://api.deepseek.com',
+        apiKey: env.LLM_API_KEY,
+        model: env.LLM_MODEL || 'deepseek-flash',
+      },
+      system,
+      question,
+      { signal: AbortSignal.timeout(30000) },
+    )
+    return json({ answer: answer || 'AI 未返回内容，请换个问法再试。' })
+  } catch (e) {
+    return json({ answer: `AI 回答失败：${(e as Error).message}` }, 502)
+  }
+}

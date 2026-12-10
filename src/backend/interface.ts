@@ -24,8 +24,10 @@ export interface Backend {
   analyzeServer(meta: RepoMetaForLlm, readme: string): Promise<LlmEnhancement | null>
   /** 服务端完整分析：抓取 GitHub + 规则分析 + AI 增强；不可用返回 null */
   analyzeUrl(url: string): Promise<{ analysis: ProjectAnalysis; source: string } | null>
-  /** 为项目点亮 Star（需要登录）；返回状态与说明 */
+  /** 为项目点亮/取消 Star（需要登录）；返回状态与说明 */
   star(target: StarTarget): Promise<SaveResult['star']>
+  /** 就某个收藏项目向 AI 提问 */
+  askProject(fav: Favorite, question: string): Promise<string>
   /** 当前登录用户已 Star 的 full_name 列表；未登录/不可用返回 null */
   listStarred(): Promise<string[] | null>
   listFavorites(): Promise<Favorite[]>
