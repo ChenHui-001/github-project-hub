@@ -422,6 +422,9 @@ main {
   gap: 6px;
   min-width: 0;
 }
+.link-row > a {
+  white-space: nowrap;
+}
 /* 复制按钮 */
 .icon-copy {
   flex: none;
@@ -495,7 +498,7 @@ main {
 }
 .tr {
   display: grid;
-  grid-template-columns: minmax(90px, 1fr) 74px minmax(120px, 1.6fr) 84px 60px 268px;
+  grid-template-columns: minmax(90px, 1fr) 74px minmax(110px, 1.6fr) 84px 100px 268px;
   gap: 10px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
